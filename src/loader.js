@@ -1180,14 +1180,25 @@
     const samePreferenceBaseline=(baseline)=>baseline.every(([key,value])=>localStorage.getItem(key)===value);
     const preferenceId=(id)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(id)&&!['__proto__','constructor','prototype'].includes(id);
     const exactFields=(value,allowed,required=allowed)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>allowed.includes(key))&&required.every(key=>Object.hasOwn(value,key));
+    const validLayoutSize = value => Number.isInteger(value) && value >= 140 && value <= 260 && value % 10 === 0;
+    const validLayoutSide = value => value === 'left' || value === 'right';
+    const hasUnitCoordinates = point => point && ['x', 'y'].every(axis =>
+      Number.isFinite(point[axis]) && point[axis] >= 0 && point[axis] <= 1
+    );
+    const layoutFields = (position, size, snapToEdge, anchor) => {
+      const row = {position, size};
+      if (typeof snapToEdge === 'boolean') row.snapToEdge = snapToEdge;
+      if (hasUnitCoordinates(anchor)) row.anchor = {x: anchor.x, y: anchor.y};
+      return row;
+    };
     const validPreferences=(value)=>{
       if(!exactFields(value,['character','favorites','layouts'])||!preferenceId(value.character)||!Array.isArray(value.favorites)||value.favorites.length>100||!value.favorites.every(preferenceId)||new Set(value.favorites).size!==value.favorites.length||!Array.isArray(value.layouts)||value.layouts.length>100)return false;
       const seen=new Set();
       for(const row of value.layouts){
-        if(!exactFields(row,['id','position','size','anchor','snapToEdge'],['id','position','size'])||!preferenceId(row.id)||seen.has(row.id)||!['left','right'].includes(row.position)||!Number.isInteger(row.size)||row.size<140||row.size>260||row.size%10)return false;
+        if(!exactFields(row,['id','position','size','anchor','snapToEdge'],['id','position','size'])||!preferenceId(row.id)||seen.has(row.id)||!validLayoutSide(row.position)||!validLayoutSize(row.size))return false;
         if(Object.hasOwn(row,'snapToEdge')&&typeof row.snapToEdge!=='boolean')return false;
         seen.add(row.id);
-        if(Object.hasOwn(row,'anchor')&&(!exactFields(row.anchor,['x','y'])||!['x','y'].every(axis=>Number.isFinite(row.anchor[axis])&&row.anchor[axis]>=0&&row.anchor[axis]<=1)))return false;
+        if(Object.hasOwn(row,'anchor')&&(!exactFields(row.anchor,['x','y'])||!hasUnitCoordinates(row.anchor)))return false;
       }
       return true;
     };
@@ -1197,11 +1208,9 @@
       const character=preferredCharacter;
       const rows=[];
       for(const [id,row] of Object.entries(layouts)){
-        if(!preferenceId(id)||!row||!['left','right'].includes(row.position)||!Number.isInteger(row.size)||row.size<140||row.size>260||row.size%10)continue;
-        const next={id,position:row.position,size:row.size};
-        if(typeof row.snapToEdge==='boolean')next.snapToEdge=row.snapToEdge;
-        if(row.anchor&&['x','y'].every(axis=>Number.isFinite(row.anchor[axis])&&row.anchor[axis]>=0&&row.anchor[axis]<=1))next.anchor={x:row.anchor.x,y:row.anchor.y};
-        rows.push(next);if(rows.length===100)break;
+        if(!preferenceId(id)||!row||!validLayoutSide(row.position)||!validLayoutSize(row.size))continue;
+        rows.push({id, ...layoutFields(row.position, row.size, row.snapToEdge, row.anchor)});
+        if(rows.length===100)break;
       }
       return {character,favorites:[...favorites].filter(preferenceId).slice(0,100),layouts:rows};
     };
@@ -1260,7 +1269,9 @@
       let baseline;
       try{baseline=preferenceBaseline();}catch{accountStatus.textContent=t("The browser did not allow saving account preferences locally. Current preferences are retained.");return;}
       const epoch=accountEpoch,value=accountState.preferences,nextLayouts=Object.create(null),available=Object.hasOwn(characters,value.character);
-      for(const row of value.layouts){nextLayouts[row.id]={position:row.position,size:row.size,...(typeof row.snapToEdge==='boolean'?{snapToEdge:row.snapToEdge}:{}),...(row.anchor?{anchor:{...row.anchor}}:{})};}
+      for (const row of value.layouts) {
+        nextLayouts[row.id] = layoutFields(row.position, row.size, row.snapToEdge, row.anchor);
+      }
       const changes=[['wzf-mascot-character',value.character],[favoritesKey,JSON.stringify(value.favorites)],['wzf-mascot-layouts',JSON.stringify(nextLayouts)]];
       const previous=[];
       const rollbackPreview=async()=>{
@@ -1293,11 +1304,11 @@
       const saved = layouts[active] || {};
       snapOverride = typeof saved.snapToEdge === 'boolean' ? saved.snapToEdge : undefined;
       snapChoice.value = typeof snapOverride === 'boolean' ? String(snapOverride) : 'default';
-      position = ['left', 'right'].includes(saved.position) ? saved.position : 'right';
+      position = validLayoutSide(saved.position) ? saved.position : 'right';
       size = Number.isFinite(saved.size)
         ? Math.max(140, Math.min(260, Math.round(saved.size / 10) * 10))
         : characters[active].size;
-      anchor = saved.anchor && Number.isFinite(saved.anchor.x) && Number.isFinite(saved.anchor.y) && saved.anchor.x >= 0 && saved.anchor.x <= 1 && saved.anchor.y >= 0 && saved.anchor.y <= 1 ? {x:saved.anchor.x,y:saved.anchor.y} : null;
+      anchor = hasUnitCoordinates(saved.anchor) ? {x:saved.anchor.x,y:saved.anchor.y} : null;
       side.value = position;
       slider.value = String(size);
     };
@@ -1456,7 +1467,7 @@
       panel.style.maxHeight = Math.max(44,innerHeight-bottom-panelTopBoundary(view))+'px';
     };
     const rememberLayout = () => {
-      const row={position,size,...(typeof snapOverride==='boolean'?{snapToEdge:snapOverride}:{}),...(anchor?{anchor:{...anchor}}:{})};
+      const row = layoutFields(position, size, snapOverride, anchor);
       layouts[active]=row;pendingLayouts.set(active,row);
       try {
         const raw=localStorage.getItem('wzf-mascot-layouts');
