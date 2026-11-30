@@ -25,7 +25,7 @@ const {startFixture}=require('./browser/fixture.cjs');const {chromium}=require(p
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  const ready=()=>page.waitForFunction(()=>window.WZFHaruStatus?.().ready&&!window.WZFHaruStatus().loading);
  const button=(name)=>page.getByRole('button',{name,exact:true}),read=()=>button('Read account preferences'),use=()=>button('Use account preferences'),save=()=>button('Save browser preferences to account');
- const storage=()=>page.evaluate(()=>['wzf-mascot-character','wzf-mascot-favorites','wzf-mascot-layouts'].map(key=>[key,localStorage.getItem(key)]));
+ const storage=()=>page.evaluate(()=>['wzf-mascot-character','wzf-mascot-favorites','wzf-mascot-layouts','wzf-haru-layout'].map(key=>[key,localStorage.getItem(key)]));
  const readDone=async()=>{await read().click();await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(el=>el.textContent==='Read account preferences').disabled);};
  const suspend=(value)=>page.evaluate(suspended=>document.dispatchEvent(new CustomEvent('wzf-mascot-suspension',{detail:{source:'account-test',suspended}})),value);
  let checks=0;
@@ -52,7 +52,7 @@ const {startFixture}=require('./browser/fixture.cjs');const {chromium}=require(p
   await page.getByLabel('Choose character',{exact:true}).selectOption('alpha');await button('Preview character').click();await page.waitForFunction(()=>window.WZFHaruStatus().preview&&!window.WZFHaruStatus().loading);
   assert.equal(await use().isDisabled(),true);await use().evaluate(el=>el.onclick());assert.deepEqual(await storage(),stable);
   await button('Cancel preview').click();await page.waitForFunction(()=>window.WZFHaruStatus().character==='beta'&&!window.WZFHaruStatus().loading);checks++;
-  await readDone();await page.evaluate(()=>{window.__originalStorageSet=Storage.prototype.setItem;window.__storageFailed=false;Storage.prototype.setItem=function(key,value){if(key==='wzf-mascot-layouts'&&!window.__storageFailed){window.__storageFailed=true;throw Error('Synthetic single write failure');}return window.__originalStorageSet.call(this,key,value);};});
+  remote.preferences.layouts[0].size=210;await readDone();await page.evaluate(()=>{window.__originalStorageSet=Storage.prototype.setItem;window.__storageFailed=false;Storage.prototype.setItem=function(key,value){if(key==='wzf-mascot-layouts'&&!window.__storageFailed){window.__storageFailed=true;throw Error('Synthetic single write failure');}return window.__originalStorageSet.call(this,key,value);};});
   await use().click();await page.getByText('The browser did not allow saving account preferences locally. Current preferences are retained.',{exact:true}).waitFor();assert.deepEqual(await storage(),stable);assert.equal(await page.evaluate(()=>window.WZFHaruStatus().committed),'beta');
   await page.evaluate(()=>{Storage.prototype.setItem=window.__originalStorageSet;});checks++;
   await readDone();await page.evaluate(()=>{window.__originalStorageSet=Storage.prototype.setItem;window.__storageFailed=false;Storage.prototype.setItem=function(key,value){if(window.__storageFailed||key==='wzf-mascot-layouts'){window.__storageFailed=true;throw Error('Synthetic persistent write failure');}return window.__originalStorageSet.call(this,key,value);};});
@@ -107,6 +107,52 @@ const {startFixture}=require('./browser/fixture.cjs');const {chromium}=require(p
   signedIn=false;await readDone();await page.getByText('Sign in to read or save account preferences.',{exact:true}).waitFor();assert.equal(await use().isDisabled(),true);assert.equal(await save().isDisabled(),true);checks++;
   signedIn=true;hold=true;await read().click();await page.clock.runFor(10050);await page.getByText(/^The request timed out/).waitFor();assert.equal(await read().isDisabled(),false);assert.equal(await save().isDisabled(),true);hold=false;await readDone();assert.equal(await save().isDisabled(),false);
   hold=true;await save().click();await page.clock.runFor(10050);await page.getByText(/^The request timed out/).waitFor();assert.equal(await save().isDisabled(),true);hold=false;checks++;
+  // Old single-role layouts remain migratable until an explicit account apply.
+  const legacy={position:'right',size:220,snapToEdge:false,anchor:{x:0.72,y:0.31}};
+  const legacyText=JSON.stringify(legacy),betaLayout={position:'left',size:200};
+  const seedLegacy=async(extra={})=>{
+   await page.evaluate(({legacyText,extra})=>{localStorage.clear();localStorage.setItem('wzfl-mascot','shown');localStorage.setItem('wzf-haru-terms','synthetic-v1');localStorage.setItem('wzf-mascot-character','beta');localStorage.setItem('wzf-haru-layout',legacyText);for(const[key,value]of Object.entries(extra))localStorage.setItem(key,value);},{legacyText,extra});
+   await page.reload();await ready();await button('Interact').click();await expandNavigation(page);await page.getByText('Account preferences',{exact:true}).click();
+  };
+  const reopenAccount=async()=>{await page.reload();await ready();await button('Interact').click();await expandNavigation(page);await page.getByText('Account preferences',{exact:true}).click();};
+  for(const extra of [{},{'wzf-mascot-layouts':JSON.stringify({beta:betaLayout})}]){
+   await seedLegacy(extra);remote={revision:30,preferences:prefs('beta')};await readDone();await save().click();await page.getByText(/^Account preferences saved\. Any later/).waitFor();
+   assert.deepEqual(remote.preferences.layouts.find(row=>row.id==='haru'),{id:'haru',...legacy});
+   if(extra['wzf-mascot-layouts'])assert.deepEqual(remote.preferences.layouts.find(row=>row.id==='beta'),{id:'beta',...betaLayout});
+   assert.equal(await page.evaluate(()=>localStorage.getItem('wzf-haru-layout')),legacyText);checks++;
+  }
+  for(const haru of [null,{position:'left',size:180,snapToEdge:true,anchor:{x:0.1,y:0.2}}]){
+   await seedLegacy({'wzf-mascot-layouts':JSON.stringify({beta:betaLayout})});
+   remote={revision:40,preferences:prefs('beta')};if(haru)remote.preferences.layouts.push({id:'haru',...haru});
+   const applied=JSON.parse(JSON.stringify(remote.preferences));await readDone();await use().click();await page.getByText('Account preferences applied to this browser.',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>localStorage.getItem('wzf-haru-layout')),haru?JSON.stringify(haru):null);
+   await reopenAccount();await readDone();await save().click();await page.getByText(/^Account preferences saved\. Any later/).waitFor();assert.deepEqual(remote.preferences,applied);
+   // The old loader's fallback also has no discarded single-role row to import.
+   assert.deepEqual(await page.evaluate(()=>{const rows=JSON.parse(localStorage.getItem('wzf-mascot-layouts')||'{}');if(!rows.haru){const old=JSON.parse(localStorage.getItem('wzf-haru-layout')||'null');if(old&&typeof old==='object')rows.haru=old;}return rows.haru||null;}),haru);checks++;
+  }
+  await readDone();const beforeNoop=await storage();
+  await page.evaluate(()=>{window.__noopWrites=0;window.__originalStorageSet=Storage.prototype.setItem;window.__originalStorageRemove=Storage.prototype.removeItem;const keys=['wzf-mascot-character','wzf-mascot-favorites','wzf-mascot-layouts','wzf-haru-layout'];for(const method of ['setItem','removeItem']){const original=Storage.prototype[method];Storage.prototype[method]=function(key,...values){if(keys.includes(key)){window.__noopWrites++;throw Error('Unnecessary preference write');}return original.call(this,key,...values);};}});
+  await use().click();await page.getByText('Account preferences applied to this browser.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.__noopWrites),0);assert.deepEqual(await storage(),beforeNoop);
+  await page.evaluate(()=>{Storage.prototype.setItem=window.__originalStorageSet;Storage.prototype.removeItem=window.__originalStorageRemove;});checks++;
+  for(const operation of ['setItem','removeItem']){
+   await seedLegacy({'wzf-mascot-layouts':JSON.stringify({beta:betaLayout})});remote={revision:50,preferences:prefs('beta')};if(operation==='setItem')remote.preferences.layouts.push({id:'haru',position:'left',size:170});
+   await readDone();const snapshot=await storage();
+   await page.evaluate(operation=>{window.__legacyStorageMethod=Storage.prototype[operation];window.__legacyFailed=false;Storage.prototype[operation]=function(key,...values){if(key==='wzf-haru-layout'&&!window.__legacyFailed){window.__legacyFailed=true;throw Error('Synthetic legacy storage denial');}return window.__legacyStorageMethod.call(this,key,...values);};},operation);
+   await use().click();await page.getByText('The browser did not allow saving account preferences locally. Current preferences are retained.',{exact:true}).waitFor();assert.deepEqual(await storage(),snapshot);
+   await page.evaluate(operation=>{Storage.prototype[operation]=window.__legacyStorageMethod;},operation);checks++;
+  }
+  await seedLegacy();remote={revision:60,preferences:prefs('alpha')};await readDone();const legacyBeforePreview=await storage();
+  await page.route('**/alpha/fixture.model3.json',route=>route.fulfill({status:503,body:'Synthetic model failure'}));await use().click();await page.getByText('The account character could not load. Browser preferences were not changed.',{exact:true}).waitFor();assert.deepEqual(await storage(),legacyBeforePreview);await page.unroute('**/alpha/fixture.model3.json');checks++;
+  await seedLegacy();remote={revision:70,preferences:prefs('alpha')};await readDone();
+  const legacyOther=await context.newPage();await legacyOther.goto(fixture.origin+'/');await legacyOther.waitForFunction(()=>window.WZFHaruStatus?.().ready);
+  await page.evaluate(()=>window.__mascotFixture.holdCreate=true);await use().click();await page.waitForFunction(()=>window.__mascotFixture.pendingCreates.length===1);
+  const concurrentLegacy=JSON.stringify({...legacy,size:250});await legacyOther.evaluate(value=>localStorage.setItem('wzf-haru-layout',value),concurrentLegacy);await page.getByText(/^Browser preferences changed in another tab/).waitFor();
+  await page.evaluate(()=>{window.__mascotFixture.holdCreate=false;window.__mascotFixture.pendingCreates.splice(0).forEach(fn=>fn());});await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(el=>el.textContent==='Read account preferences').disabled);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('wzf-haru-layout')),concurrentLegacy);assert.equal(await use().isDisabled(),true);await legacyOther.close();checks++;
+  await seedLegacy();remote={revision:80,preferences:prefs('alpha')};await readDone();const beforeConcurrentWrite=await storage();
+  await page.evaluate(value=>{window.__originalStorageSet=Storage.prototype.setItem;Storage.prototype.setItem=function(key,text){if(key==='wzf-mascot-favorites'){window.__originalStorageSet.call(this,'wzf-haru-layout',value);throw Error('Synthetic concurrent legacy edit');}return window.__originalStorageSet.call(this,key,text);};},concurrentLegacy);
+  await use().click();await page.getByText(/^Browser preferences changed in another tab/).waitFor();await page.evaluate(()=>Storage.prototype.setItem=window.__originalStorageSet);
+  assert.deepEqual(await storage(),beforeConcurrentWrite.map(([key,value])=>[key,key==='wzf-haru-layout'?concurrentLegacy:value]));assert.equal(await save().isDisabled(),true);checks++;
   await page.evaluate(()=>localStorage.setItem('wzf-mascot-mobile-v1','enabled'));await page.setViewportSize({width:390,height:844});await page.goto(fixture.origin+'/?mobile=1');await ready();await button('Interact').click();await expandNavigation(page);await page.getByText('Account preferences',{exact:true}).click();await readDone();if(out)await page.screenshot({path:path.join(out,'account-mobile.png')});await page.setViewportSize({width:1440,height:900});if(out)await page.screenshot({path:path.join(out,'account-desktop.png')});
   assert.deepEqual(errors,[]);console.log(JSON.stringify({complete:true,checks,syntheticOnly:true,realRenderingTested:false}));
  }finally{await context.close();await browser.close();await fixture.close();}

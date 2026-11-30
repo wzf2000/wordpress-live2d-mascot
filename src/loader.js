@@ -1175,9 +1175,59 @@
     accountSettings.append(accountActions,accountStatus);
     advancedControls.insertBefore(accountSettings,credit);
     let accountState=null,accountNonce='',accountPending=false,accountEpoch=0;
-    const preferenceKeys=['wzf-mascot-character',favoritesKey,'wzf-mascot-layouts'];
+    const preferenceKeys=['wzf-mascot-character',favoritesKey,'wzf-mascot-layouts','wzf-haru-layout'];
     const preferenceBaseline=()=>preferenceKeys.map(key=>[key,localStorage.getItem(key)]);
     const samePreferenceBaseline=(baseline)=>baseline.every(([key,value])=>localStorage.getItem(key)===value);
+    const commitBrowserPreferences = (baseline, changes) => {
+      const original = new Map(baseline), updates = new Map(changes), attempted = [];
+      const write = (key, value) => {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      };
+      const matchesExpected = () => baseline.every(([key, value]) =>
+        localStorage.getItem(key) === (attempted.includes(key) ? updates.get(key) : value)
+      );
+      let concurrent = false;
+      try {
+        for (const [key, value] of changes) {
+          // localStorage has no cross-tab CAS. Recheck all four keys between
+          // writes, and once more before the page commits its in-memory state.
+          if (!matchesExpected()) {
+            concurrent = true;
+            throw Error('browser-changed');
+          }
+          if (original.get(key) === value) continue;
+          attempted.push(key);
+          write(key, value);
+        }
+        if (!matchesExpected()) {
+          concurrent = true;
+          throw Error('browser-changed');
+        }
+        return 'applied';
+      } catch {
+        try {
+          for (const [key, value] of baseline) {
+            const current = localStorage.getItem(key);
+            if (current !== value && (!attempted.includes(key) || current !== updates.get(key))) {
+              concurrent = true;
+            }
+          }
+        } catch {}
+        for (const key of attempted.reverse()) {
+          try {
+            const current = localStorage.getItem(key);
+            if (current === updates.get(key)) write(key, original.get(key));
+            else if (current !== original.get(key)) concurrent = true;
+          } catch {}
+        }
+        if (concurrent) return 'changed';
+        try {
+          if (samePreferenceBaseline(baseline)) return 'retained';
+        } catch {}
+        return 'incomplete';
+      }
+    };
     const preferenceId=(id)=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(id)&&!['__proto__','constructor','prototype'].includes(id);
     const exactFields=(value,allowed,required=allowed)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(key=>allowed.includes(key))&&required.every(key=>Object.hasOwn(value,key));
     const validLayoutSize = value => Number.isInteger(value) && value >= 140 && value <= 260 && value % 10 === 0;
@@ -1272,8 +1322,14 @@
       for (const row of value.layouts) {
         nextLayouts[row.id] = layoutFields(row.position, row.size, row.snapToEdge, row.anchor);
       }
-      const changes=[['wzf-mascot-character',value.character],[favoritesKey,JSON.stringify(value.favorites)],['wzf-mascot-layouts',JSON.stringify(nextLayouts)]];
-      const previous=[];
+      // Keep the legacy mirror in the same explicit transaction: older loaders
+      // must not migrate a layout that this account snapshot has discarded.
+      const changes = [
+        ['wzf-mascot-character', value.character],
+        [favoritesKey, JSON.stringify(value.favorites)],
+        ['wzf-mascot-layouts', JSON.stringify(nextLayouts)],
+        ['wzf-haru-layout', Object.hasOwn(nextLayouts, 'haru') ? JSON.stringify(nextLayouts.haru) : null],
+      ];
       const rollbackPreview=async()=>{
         if(active===committed&&!preview)return;
         if(allowed()&&engine&&!loading)await switchTo(committed,false);
@@ -1291,8 +1347,18 @@
         try{unchanged=epoch===accountEpoch&&samePreferenceBaseline(baseline);}
         catch{await rollbackPreview();accountState=null;accountNonce='';accountStatus.textContent=t("The browser did not allow saving account preferences locally. Current preferences are retained.");return;}
         if(!unchanged){await rollbackPreview();invalidateAccount();return;}
-        try{for(const [key]of changes)previous.push([key,localStorage.getItem(key)]);for(const [key,text]of changes)localStorage.setItem(key,text);}
-        catch{for(const [key,text]of previous){try{text===null?localStorage.removeItem(key):localStorage.setItem(key,text);}catch{}}let restored=false;try{restored=previous.length===changes.length&&previous.every(([key,text])=>localStorage.getItem(key)===text);}catch{}await rollbackPreview();accountStatus.textContent=restored?t("The browser did not allow saving account preferences locally. Current preferences are retained."):t("This page keeps its previous preferences, but browser storage may be incomplete. Check browser storage permission before trying again.");return;}
+        const stored = commitBrowserPreferences(baseline, changes);
+        if (stored !== 'applied') {
+          await rollbackPreview();
+          if (stored === 'changed' || epoch !== accountEpoch) {
+            invalidateAccount();
+            return;
+          }
+          accountStatus.textContent = stored === 'retained'
+            ? t("The browser did not allow saving account preferences locally. Current preferences are retained.")
+            : t("This page keeps its previous preferences, but browser storage may be incomplete. Check browser storage permission before trying again.");
+          return;
+        }
         preferredCharacter=value.character;layouts=nextLayouts;pendingLayouts.clear();favorites=new Set(value.favorites);pendingFavorites.clear();favoritesNotice='';
         if(available){committed=active;preview=false;rememberRecent(active);}
         syncCharacterOptions(active);readLayout();paint();
