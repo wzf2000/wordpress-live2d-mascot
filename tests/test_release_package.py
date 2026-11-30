@@ -35,6 +35,7 @@ class ReleasePackageTests(unittest.TestCase):
         # Fixture version is stable even when the real plugin advances.
         entry=self.repo/'plugin/live2d-show.php'
         entry.write_bytes(re.sub(rb'^(Version:\s*)\S+', rb'\g<1>3.5.0', entry.read_bytes(), flags=re.M))
+        entry.write_bytes(re.sub(rb"('version'=>)'[^']+'", rb"\g<1>'3.5.0'", entry.read_bytes(), count=1))
 
     def tearDown(self): self.temp.cleanup()
 

@@ -216,7 +216,7 @@ def main():
     # Exercise WP's actual upgrader, including overwrite, with the current install package.
     import sys
     sys.path.insert(0, str(ROOT))
-    from tools.package_release import package
+    from tools.package_release import package, plugin_version
     package(ROOT, lab / 'package', source_sha='0' * 40)
     bundle = next(p for p in (lab / 'package').glob('*.zip') if not p.name.endswith('-source.zip'))
     wp('plugin', 'install', str(bundle), '--force', '--activate')
@@ -386,6 +386,8 @@ echo 'released';
         assert 'fixture' in state()['config']['characters']; record('real multipart import with administrator nonce')
         fixture('seed'); original = state()['config']; snapshot = lab / 'snapshot.json'; snapshot.write_text(json.dumps(original)); env['MASCOT_CI_SNAPSHOT'] = str(snapshot)
         assert set(front()['characters']) == {'fixture', 'legacy_character', '23'}
+        assert front()['version'] == wp('plugin', 'get', 'live2d-show', '--field=version') == plugin_version(ROOT)
+        record('real HTTP config.version matches installed WordPress plugin version and source header')
         assert front()['diagnosticsAllowed'] is False
         assert front(reader)['diagnosticsAllowed'] is False
         assert front(admin)['diagnosticsAllowed'] is True

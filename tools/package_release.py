@@ -35,6 +35,9 @@ def plugin_version(repo, expected=None):
     if len(matches) != 1:
         raise ValueError('Expected exactly one plugin Version header')
     version = matches[0].decode('ascii')
+    frontend = re.findall(rb"\$config\s*=\s*\[\s*'version'\s*=>\s*'([^']+)'", raw)
+    if len(frontend) != 1 or frontend[0] != matches[0]:
+        raise ValueError('Frontend config.version must occur once and match the PHP plugin Version header')
     if not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError('Invalid plugin version')
     if expected is not None and (not re.fullmatch(VERSION_PATTERN, expected) or expected != version):

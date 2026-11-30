@@ -2,7 +2,7 @@
 
 [文档首页](index.md) · [安装指南](INSTALL.md) · [通知与互动](INTERACTIONS.md)
 
-适用于 3.13.1。以下命令从仓库根目录执行；不用于直接修改生产站点。
+适用于 3.13.2-rc.1 本地候选；最新公开正式版为 3.13.1。以下命令从仓库根目录执行；不用于直接修改生产站点。
 
 ## 构建与打包
 
@@ -25,6 +25,8 @@ python3 build.py --esbuild node_modules/.bin/esbuild
 ```sh
 python3 tools/package_release.py --out build/public-release-unique
 ```
+
+维护版本时同时修改 `plugin/live2d-show.php` 的 `Version` header 与前台 `$config` 的 `version`；CI 与打包共用的版本入口要求二者唯一且相等，实际 WordPress 集成还核对网页输出和已安装插件版本。
 
 输出安装 ZIP、源码 ZIP、SHA256SUMS 与机器清单。工具只读取明确白名单、当前前端资源和固定 13 个着色器；不读取忽略目录中的旧 Core、模型、历史元数据或备份。拒绝软链、缺失、非空角色清单、带 Core/model 的清单与哈希不一致。
 

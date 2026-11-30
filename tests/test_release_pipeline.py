@@ -63,7 +63,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_new_php_version_is_used_without_old_visual_claim(self):
         path=self.repo/'plugin/live2d-show.php'
-        path.write_bytes(path.read_bytes().replace(b'Version: 3.5.0',b'Version: 3.6.0'))
+        path.write_bytes(path.read_bytes().replace(b'3.5.0',b'3.6.0'))
         self.assertEqual(plugin_version(self.repo,'3.6.0'),'3.6.0')
         report=package(self.repo,self.out,'3.6.0','a'*40)
         self.assertEqual(report['version'],'3.6.0')
@@ -71,6 +71,23 @@ class PipelineTests(unittest.TestCase):
         notice=(self.out/'DISTRIBUTION-NOTICE.txt').read_text()
         self.assertIn('3.6.0',notice);self.assertNotIn('37',notice)
         self.proof(report);verify(self.out,'3.6.0','a'*40,True)
+
+    def test_frontend_and_header_cannot_diverge_or_disappear(self):
+        path=self.repo/'plugin/live2d-show.php'; original=path.read_bytes()
+        for raw in [
+            original.replace(b'Version: 3.5.0', b'Version: 3.6.0'),
+            original.replace(b"'version'=>'3.5.0'", b"'version'=>'3.6.0'"),
+            original.replace(b"'version'=>'3.5.0'", b"'release'=>'3.5.0'"),
+            original+b"\n$config=['version'=>'3.5.0'];\n",
+        ]:
+            with self.subTest(raw=raw[-50:]):
+                path.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, 'Frontend config.version'):
+                    package(self.repo,self.out)
+                self.assertFalse(self.out.exists())
+        path.write_bytes(original.replace(b'3.5.0',b'3.13.2-rc.1'))
+        self.assertEqual(plugin_version(self.repo,'3.13.2-rc.1'),'3.13.2-rc.1')
+        self.assertEqual(package(self.repo,self.out)['version'],'3.13.2-rc.1')
 
     def test_mismatch_malformed_identity_and_duplicate_header_fail_closed(self):
         for version,commit in [('3.6.0','a'*40),('3.05.0','a'*40),('3.5.0','main'),('3.5.0','a'*39),('3.5.0\nmalicious','a'*40)]:

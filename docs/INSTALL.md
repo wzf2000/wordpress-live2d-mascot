@@ -2,7 +2,7 @@
 
 [文档首页](index.md) · [常见问题](TROUBLESHOOTING.md) · [English setup](DISTRIBUTION.md#administrator-setup)
 
-适用于 3.13.1。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
+适用于 3.13.2-rc.1 本地候选；最新公开正式版为 3.13.1。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
 
 ## 1. 下载并安装插件
 
