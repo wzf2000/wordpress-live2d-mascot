@@ -1,6 +1,8 @@
 <?php
 // Synthetic fixtures only. Invoked by the guarded integration runner through WP-CLI.
-if (!defined('ABSPATH') || wp_get_environment_type() !== 'local' || !str_starts_with(ABSPATH, '/tmp/mascot-ci-') || !is_file(dirname(rtrim(ABSPATH, '/')) . '/mascot-ci-owner')) throw new RuntimeException('Synthetic lab required.');
+$lab=defined('ABSPATH') ? dirname(rtrim(ABSPATH,'/')) : '';
+$tempRoots=array_filter([realpath('/tmp'),realpath(sys_get_temp_dir()),realpath(getenv('TMPDIR') ?: '/tmp')]);
+if (!defined('ABSPATH') || wp_get_environment_type() !== 'local' || !in_array(dirname($lab),$tempRoots,true) || !preg_match('/^mascot-ci-[a-z0-9-]+$/D',basename($lab)) || realpath($lab)!==$lab || realpath(ABSPATH)!==$lab.'/site' || is_link($lab.'/mascot-ci-owner') || @file_get_contents($lab.'/mascot-ci-owner')!=="synthetic-wordpress-mascot-v1\n") throw new RuntimeException('Synthetic lab required.');
 $mode = getenv('MASCOT_CI_MODE');
 if ($mode === 'seed') {
     $u = wzf_mascot_uploads(true);

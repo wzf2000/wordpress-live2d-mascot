@@ -18,6 +18,30 @@ import test_release_package as fixtures
 
 
 class WordPressDiagnosticsTests(unittest.TestCase):
+    def test_explicit_native_install_keeps_original_release_identity(self):
+        spec = importlib.util.spec_from_file_location('wordpress_integration', ROOT / 'tools/wordpress-integration.py')
+        integration = importlib.util.module_from_spec(spec); spec.loader.exec_module(integration)
+        with tempfile.TemporaryDirectory(prefix='mascot-native-install-') as directory:
+            output = Path(directory).resolve() / 'native'
+            report = package(ROOT, output, source_sha='a' * 40)
+            bundle = output / report['archive']['filename']
+            names = [report[k]['filename'] for k in ('archive','source_archive')] + ['SHA256SUMS','release-manifest.json','DISTRIBUTION-NOTICE.txt']
+            proof = {'schema':1,'version':report['version'],'source_commit':'a'*40,'files':{name:digest((output/name).read_bytes()) for name in names}}
+            (output/'release-validation.json').write_bytes(encoded(proof))
+            self.assertEqual(integration.fixed_install_package(bundle, report['archive']['sha256']), bundle)
+
+    def test_native_lab_uses_canonical_system_temporary_root(self):
+        spec = importlib.util.spec_from_file_location('wordpress_integration', ROOT / 'tools/wordpress-integration.py')
+        integration = importlib.util.module_from_spec(spec); spec.loader.exec_module(integration)
+        with tempfile.TemporaryDirectory(prefix='mascot-native-path-') as directory:
+            root = Path(directory).resolve().parent
+            name = 'mascot-ci-native-path-test'
+            self.assertEqual(integration.new_lab_path(root / name), root / name)
+            self.assertEqual(integration.new_lab_path(Path('/tmp') / name), Path('/tmp').resolve() / name)
+            for path in [Path(directory), Path(directory) / name, root / 'other-test', root / 'mascot-ci-BAD']:
+                with self.subTest(path=str(path)):
+                    with self.assertRaises(ValueError): integration.new_lab_path(path)
+
     def test_http_summary_keeps_locations_without_messages_or_credentials(self):
         spec = importlib.util.spec_from_file_location('wordpress_integration', ROOT / 'tools/wordpress-integration.py')
         integration = importlib.util.module_from_spec(spec)

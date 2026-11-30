@@ -16,6 +16,7 @@ import shutil
 import socket
 import subprocess
 import time
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -128,17 +129,53 @@ def private_payload_http_probe(origin, path, payload):
         return summary
 
 
+def new_lab_path(value):
+    """Accept only a new direct child of the system temporary roots."""
+    path = Path(value).absolute()
+    roots = {Path('/tmp'), Path('/tmp').resolve(), Path(tempfile.gettempdir()).resolve()}
+    if path.parent not in roots or not re.fullmatch(r'mascot-ci-[a-z0-9-]+', path.name) or path.exists() or path.is_symlink():
+        raise ValueError('Refusing existing/non-temporary lab')
+    return path.parent.resolve() / path.name
+
+
+def fixed_install_package(path, expected_sha):
+    """Verify an explicitly pinned native release without changing its provenance."""
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from tools.package_release import collect, encoded, plugin_version
+    from tools.verify_release import zip_bytes, verify
+    bundle = Path(path).resolve(strict=True)
+    if not re.fullmatch(r'[0-9a-f]{64}', expected_sha) or hashlib.sha256(bundle.read_bytes()).hexdigest() != expected_sha:
+        raise ValueError('Fixed install package SHA256 mismatch')
+    manifest = json.loads((bundle.parent / 'release-manifest.json').read_bytes())
+    version = plugin_version(ROOT)
+    verify(bundle.parent, version, manifest['source_commit'], True)
+    if bundle.name != manifest['archive']['filename']:
+        raise ValueError('Fixed input is not the native install archive')
+    files, _, release = collect(ROOT, version, manifest['source_commit'])
+    files['release.json'] = encoded(release)
+    if zip_bytes(bundle, 'live2d-show/') != files:
+        raise ValueError('Fixed install package differs from current product files')
+    return bundle
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--lab', type=Path, required=True, help='New direct /tmp/mascot-ci-* directory')
+    parser.add_argument('--lab', type=Path, required=True, help='New direct mascot-ci-* directory in the system temporary directory')
     parser.add_argument('--port', type=int, default=18129)
     parser.add_argument('--downloads', type=Path, help='Optional cache of public pinned dependencies')
+    parser.add_argument('--install-package', type=Path, help='Optional fixed native six-attachment install ZIP')
+    parser.add_argument('--install-sha256', help='Required SHA256 with --install-package')
     args = parser.parse_args()
-    lab = args.lab.absolute()
+    if bool(args.install_package) != bool(args.install_sha256):
+        parser.error('--install-package and --install-sha256 are required together')
+    fixed_bundle = fixed_install_package(args.install_package, args.install_sha256) if args.install_package else None
+    try:
+        lab = new_lab_path(args.lab)
+    except ValueError as error:
+        parser.error(str(error))
     database = os.environ.get('MASCOT_CI_DB_NAME', '')
     host = os.environ.get('MASCOT_CI_DB_HOST', '')
-    if lab.parent != Path('/tmp') or not re.fullmatch(r'mascot-ci-[a-z0-9-]+', lab.name) or lab.exists() or lab.is_symlink():
-        parser.error('Refusing existing/non-temporary lab')
     if not re.fullmatch(r'mascot_ci_[a-z0-9_]+', database) or not re.fullmatch(r'127\.0\.0\.1:[0-9]{1,5}', host):
         parser.error('Explicit new mascot_ci_* database on loopback required')
     if not 1024 <= args.port <= 65535: parser.error('Unprivileged HTTP port required')
@@ -169,7 +206,7 @@ def main():
             if item.is_dir(): target.mkdir(parents=True, exist_ok=True)
             else: target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(archive.read(item))
     env = dict(os.environ)
-    command = ['php', str(paths['wp-cli']), '--skip-packages', '--no-color', '--path=' + str(site)]
+    command = ['php', '-d', 'display_errors=stderr', str(paths['wp-cli']), '--skip-packages', '--no-color', '--path=' + str(site)]
     if os.geteuid() == 0: command += ['--allow-root']
 
     def wp(*arguments, mode=None):
@@ -217,8 +254,11 @@ def main():
     import sys
     sys.path.insert(0, str(ROOT))
     from tools.package_release import package, plugin_version
-    package(ROOT, lab / 'package', source_sha='0' * 40)
-    bundle = next(p for p in (lab / 'package').glob('*.zip') if not p.name.endswith('-source.zip'))
+    if fixed_bundle is None:
+        package(ROOT, lab / 'package', source_sha='0' * 40)
+        bundle = next(p for p in (lab / 'package').glob('*.zip') if not p.name.endswith('-source.zip'))
+    else:
+        bundle = fixed_bundle
     wp('plugin', 'install', str(bundle), '--force', '--activate')
     state = json.loads(wp('option', 'get', 'wzf_mascot_resources_v1', '--format=json'))
     assert state == {'characters': [], 'upgradeMarker': 'synthetic-retained'}
@@ -311,7 +351,9 @@ def main():
     # No route, test hook or synthetic credential is shipped in the plugin.
     holder = lab / 'lock-holder.php'
     holder.write_text('''<?php
-if (!defined('ABSPATH') || wp_get_environment_type() !== 'local' || !str_starts_with(ABSPATH,'/tmp/mascot-ci-') || !is_file(dirname(rtrim(ABSPATH,'/')).'/mascot-ci-owner')) throw new RuntimeException('Synthetic lab required.');
+$lab=defined('ABSPATH') ? dirname(rtrim(ABSPATH,'/')) : '';
+$tempRoots=array_filter([realpath('/tmp'),realpath(sys_get_temp_dir()),realpath(getenv('TMPDIR') ?: '/tmp')]);
+if (!defined('ABSPATH') || wp_get_environment_type() !== 'local' || !in_array(dirname($lab),$tempRoots,true) || !preg_match('/^mascot-ci-[a-z0-9-]+$/D',basename($lab)) || realpath($lab)!==$lab || realpath(ABSPATH)!==$lab.'/site' || is_link($lab.'/mascot-ci-owner') || @file_get_contents($lab.'/mascot-ci-owner')!=="synthetic-wordpress-mascot-v1\\n") throw new RuntimeException('Synthetic lab required.');
 $base=dirname(rtrim(ABSPATH,'/'));$ready=getenv('MASCOT_CI_HOLD_READY');$release=getenv('MASCOT_CI_HOLD_RELEASE');
 if(dirname($ready)!==$base || dirname($release)!==$base) throw new RuntimeException('Owned signal paths required.');
 $wait=static function()use($ready,$release){file_put_contents($ready,'ready');$deadline=microtime(true)+60;while(!is_file($release)){if(microtime(true)>$deadline)throw new RuntimeException('Synthetic hold deadline');usleep(10000);}};
@@ -928,8 +970,8 @@ echo 'released';
             assert state() == before
         wp('option', 'update', 'WPLANG', ''); wp('user', 'meta', 'delete', uid, 'locale')
         record('real WordPress en_US/zh_CN admin/profile/frontend gettext retains resource data and placeholders')
-        if len(checks) != 35:
-            raise RuntimeError(f'Expected 35 completed integration groups, got {len(checks)}')
+        if len(checks) != 36:
+            raise RuntimeError(f'Expected 36 completed integration groups, got {len(checks)}')
         completed = True
     except BaseException as error:
         failure = {'type': type(error).__name__, 'request': last_request}
