@@ -6,8 +6,20 @@ const root = path.resolve(process.argv[2] || 'plugin');
 // Exercise the real favorites reader and click handler with storage/UI stubs.
 // Hidden and temporarily unavailable IDs must survive a change to another favorite.
 const fs = require('node:fs');
+const crypto = require('node:crypto');
+const vm = require('node:vm');
 const assets = JSON.parse(fs.readFileSync(path.join(root, 'haru-assets.json')));
-const loader = fs.readFileSync(path.join(root, assets.loader), 'utf8');
+const shipped = fs.readFileSync(path.join(root, assets.loader), 'utf8');
+const hash = text => crypto.createHash('sha256').update(text).digest('hex');
+assert.equal(assets.loader, 'haru-loader-'+hash(shipped).slice(0,12)+'.js');
+vm.runInNewContext(shipped, {document:{getElementById:()=>null}});
+// The focused probes below address named source functions. The browser suites run the complete bundle.
+let loader = shipped;
+if (shipped.startsWith('/* src/loader.js ')) {
+  const split = shipped.indexOf('\n');
+  loader = fs.readFileSync(path.resolve(__dirname,'../src/loader.js'),'utf8');
+  assert.equal(shipped.slice(0,split), '/* src/loader.js '+hash(loader)+'; compiled JS '+hash(shipped.slice(split+1))+' */');
+}
 const translate = (message, ...values) => message.replace(/%([1-9]\d*)\$s/g, (match, index) => String(values[Number(index) - 1] ?? match));
 const reader = loader.slice(loader.indexOf('const readFavorites ='), loader.indexOf('let favorites ='));
 const click = loader.slice(loader.indexOf('favoriteButton.onclick ='), loader.indexOf('clearSearch.onclick ='));

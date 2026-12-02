@@ -102,6 +102,12 @@ class ReleasePackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):package(self.repo,self.out)
         self.assertFalse(self.out.exists())
 
+    def test_packaging_rejects_stale_readable_loader(self):
+        source = self.repo/'src/loader.js'
+        source.write_bytes(source.read_bytes()+b'\n// changed after the build\n')
+        with self.assertRaisesRegex(ValueError, 'Loader source'):
+            package(self.repo,self.out)
+
     def test_symlink_missing_shader_and_existing_output_refused(self):
         target=self.repo/'plugin/shaders'/SHADERS[0];old=target.read_bytes();target.unlink()
         with self.assertRaises(ValueError):package(self.repo,self.out)

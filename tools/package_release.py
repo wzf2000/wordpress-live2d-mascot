@@ -50,6 +50,11 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def loader_banner(source, body):
+    # Offline source packages can detect a stale source or bundle without installing Node.
+    return f'/* src/loader.js {digest(source)}; compiled JS {digest(body)} */\n'.encode('ascii')
+
+
 def encoded(value):
     return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False).encode('utf-8')
 
@@ -97,8 +102,14 @@ def collect(repo, expected_version=None, source_sha=None):
         if digest(data)[:12] != match.group(1):
             raise ValueError('Asset filename hash mismatch')
         files[name] = data
-    if read(repo, 'src/loader.js') != files[assets['loader']] or read(repo, 'src/style.css') != files[assets['css']]:
-        raise ValueError('Loader/CSS source mismatch')
+    source_loader = read(repo, 'src/loader.js')
+    loader = files[assets['loader']]
+    if loader != source_loader:
+        first, newline, body = loader.partition(b'\n')
+        if not body or first + newline != loader_banner(source_loader, body):
+            raise ValueError('Loader source or compiled body mismatch')
+    if read(repo, 'src/style.css') != files[assets['css']]:
+        raise ValueError('CSS source mismatch')
     for name in SHADERS:
         files['shaders/' + name] = read(plugin, 'shaders/' + name)
     for source, dest in [('LICENSE','LICENSE'), ('COPYING','COPYING'),
