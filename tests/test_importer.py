@@ -51,7 +51,10 @@ class ImporterTests(unittest.TestCase):
         function number_format_i18n($number,$decimals=0) {return number_format($number,$decimals);}
         function esc_html__($s,$domain=null) {return htmlspecialchars($s,ENT_QUOTES);}
         function esc_attr__($s,$domain=null) {return htmlspecialchars($s,ENT_QUOTES);}
-        function add_action(...$x) {} function add_filter(...$x) {global $filters; $filters[]=$x;} function plugin_basename($p) { return "live2d-show/live2d-show.php"; }
+        function add_action(...$x) {if ($x[0] === 'wp_footer') $GLOBALS['footer'][] = $x[1];}
+        function wp_script_is($handle) {return $handle === ($GLOBALS['enqueued'] ?? null);}
+        function did_action($hook) {return $hook === 'wp_footer' && !empty($GLOBALS['footer_started']);}
+        function add_filter(...$x) {global $filters; $filters[]=$x;} function plugin_basename($p) { return "live2d-show/live2d-show.php"; }
         function current_user_can($x) { global $allowed; return $allowed; }
         function wp_upload_dir(...$x) { return ['basedir'=>getenv('TEST_UPLOADS'),'baseurl'=>'https://example.invalid/uploads','error'=>false]; }
         function wp_mkdir_p($p) { return is_dir($p) || mkdir($p,0755,true); }
@@ -738,6 +741,36 @@ class ImporterTests(unittest.TestCase):
                 self.assertFalse(report['light'][0]['ok'])
                 self.assertFalse(report['full']['characters'][0]['checks']['catalog']['ok'])
                 self.assertTrue(report['unchanged'])
+
+    def test_reader_defers_config_and_loader_together(self):
+        rows = self.php("""
+        function esc_url($s) {return htmlspecialchars($s, ENT_QUOTES);}
+        function wp_json_encode($s, $flags) {return json_encode($s, $flags);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $rows = [];
+        foreach ([['other', false], ['pn-novel-reader', false],
+                  ['site-tools-pagenest-novel-reader-readerjs', false], ['pn-novel-reader', true]]
+                 as [$enqueued, $footer_started]) {
+            $footer = [];
+            ob_start();
+            wzf_mascot_print_frontend(['name'=>'书架'], '/style.css', '/loader.js');
+            $head = ob_get_clean();
+            ob_start();
+            foreach ($footer as $print) $print();
+            $rows[] = [$head, ob_get_clean()];
+        }
+        echo json_encode($rows);
+        """)
+        ordinary, shortcode, companion, late = rows
+        self.assertEqual(ordinary[1], '')
+        self.assertEqual(late, ordinary)
+        self.assertEqual(shortcode, companion)
+        head, footer = shortcode
+        self.assertEqual(head, '<link rel="stylesheet" href="/style.css">')
+        self.assertEqual(head + footer, ordinary[0])
+        self.assertEqual(footer.count('id="wzf-live2d-config"'), 1)
+        self.assertEqual(footer.count('<script defer src="/loader.js"></script>'), 1)
+        self.assertLess(footer.index('wzf-live2d-config'), footer.index('/loader.js'))
 
     def test_missing_or_invalid_shared_asset_manifest_emits_no_markup_or_path_warning(self):
         # Copy only the entry file; reuse the already loaded importer via its
