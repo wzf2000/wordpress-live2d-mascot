@@ -299,6 +299,32 @@ if (output) fs.mkdirSync(output, { recursive: true });
       await wait(target,{paused:false});
       await target.close();
     });
+    await run('Novel chapters clear the mascot dock until the last reading surface closes', async () => {
+      await page.evaluate(() => {
+        const fixture = document.createElement('div');
+        fixture.id = 'novel-fixture';
+        fixture.innerHTML = '<section data-reader>Unrelated</section><section class="pn-novel"><div data-reader hidden>Chapter</div></section>';
+        document.body.append(fixture);
+      });
+      const dock = page.locator('.wzf-haru-dock');
+      const chapter = page.locator('.pn-novel [data-reader]');
+      await dock.waitFor({state:'visible'});
+      const preference = () => page.evaluate(() => localStorage.getItem('wzfl-mascot'));
+      const before = await preference();
+      await chapter.evaluate(node => node.hidden = false);
+      await dock.waitFor({state:'hidden'});
+      await suspend(page, 'another-reader', true);
+      await chapter.evaluate(node => node.hidden = true);
+      assert.equal(await dock.isVisible(), false);
+      await suspend(page, 'another-reader', false);
+      await dock.waitFor({state:'visible'});
+      await chapter.evaluate(node => node.hidden = false);
+      await dock.waitFor({state:'hidden'});
+      await chapter.evaluate(node => node.remove());
+      await dock.waitFor({state:'visible'});
+      assert.equal(await preference(), before);
+      await page.locator('#novel-fixture').evaluate(node => node.remove());
+    });
     await run('reading DOM and multiple suspension sources compose; visibility/page lifecycle pause and resume', async () => {
       await page.evaluate(() => document.getElementById('reader-dialog').showModal());
       await wait(page, { suspended: true, paused: true });
@@ -780,7 +806,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
         assert.equal((await status(p)).failed,false);
       } finally {await isolated.close();}
     });
-    await context.close(); report.complete = checks.length === 28;
+    await context.close(); report.complete = checks.length === 29;
     assert.equal(report.complete, true);
   } catch (error) {
     report.failure = String(error.message); throw error;
