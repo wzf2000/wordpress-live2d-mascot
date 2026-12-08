@@ -944,6 +944,9 @@ msgstr ""
 msgid "Gaze parameters"
 msgstr ""
 
+msgid "Generated catalog cache"
+msgstr ""
+
 msgid "Getting one question clear is already a good start."
 msgstr ""
 

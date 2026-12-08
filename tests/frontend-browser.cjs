@@ -838,7 +838,48 @@ if (output) fs.mkdirSync(output, { recursive: true });
         assert.equal((await status(p)).failed,false);
       } finally {await isolated.close();}
     });
-    await context.close(); report.complete = checks.length === 30;
+    await run('external catalogUrl lazy-fetches static catalog with minimal inline config and preserves bootstrap authority', async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+      const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+      try {
+        const beforeCatalog = fixture.requests.filter((r) => r.path.startsWith('/uploads/wzf-mascot/catalog-')).length;
+        await loadPage(p, '?externalCatalog=escalate');
+        const inlineSize = await p.evaluate(() => new TextEncoder().encode(document.getElementById('wzf-live2d-config').textContent).length);
+        assert.ok(inlineSize < 500, 'Expected inline bootstrap <500 B, got ' + inlineSize);
+        const afterCatalog = fixture.requests.filter((r) => r.path.startsWith('/uploads/wzf-mascot/catalog-')).length;
+        assert.equal(afterCatalog - beforeCatalog, 1);
+        // Bootstrap diagnosticsAllowed=false must not be escalated by a static catalog file.
+        assert.equal(await p.locator('.wzf-haru-diagnostics').count(), 0);
+        await show(p);
+        assert.equal((await status(p)).character, 'alpha');
+        // Verify rotated short-landscape bookshelf suspension (3.13.4) still works after external catalog load.
+        await p.evaluate(() => { const shelf = document.createElement('div'); shelf.className = 'pn-novel'; shelf.setAttribute('data-novel-config', '{}'); shelf.textContent = 'Shelf'; document.body.append(shelf); });
+        await p.setViewportSize({ width: 844, height: 390 });
+        await wait(p, { suspended: true });
+        await p.setViewportSize({ width: 1440, height: 900 });
+        await wait(p, { suspended: false, ready: true });
+      } finally { await isolated.close(); }
+    });
+    await run('failed or cross-origin catalogUrl fails closed without uncaught errors or external requests', async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await isolated.route('**/*', (route) => {
+        const url = route.request().url();
+        if (url.startsWith(fixture.origin + '/')) return route.continue();
+        externalRequests.push(new URL(url).protocol); return route.abort();
+      });
+      isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+      const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+      try {
+        for (const mode of ['fail', 'crossOrigin']) {
+          await p.goto(fixture.origin + '/?externalCatalog=' + mode);
+          await p.waitForTimeout(200);
+          assert.equal(await p.evaluate(() => typeof window.WZFHaruStatus), 'undefined');
+          assert.equal(await p.locator('.wzfl-mascot-toggle').count(), 0);
+        }
+      } finally { await isolated.close(); }
+    });
+    await context.close(); report.complete = checks.length === 32;
     assert.equal(report.complete, true);
   } catch (error) {
     report.failure = String(error.message); throw error;

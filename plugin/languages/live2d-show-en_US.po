@@ -944,6 +944,9 @@ msgstr "Frontend entry checks"
 msgid "Gaze parameters"
 msgstr "Gaze parameters"
 
+msgid "Generated catalog cache"
+msgstr "Generated catalog cache"
+
 msgid "Getting one question clear is already a good start."
 msgstr "Getting one question clear is already a good start."
 

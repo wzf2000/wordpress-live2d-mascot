@@ -941,6 +941,9 @@ msgstr "前台入口检查"
 msgid "Gaze parameters"
 msgstr "视线参数"
 
+msgid "Generated catalog cache"
+msgstr "生成的角色目录缓存"
+
 msgid "Getting one question clear is already a good start."
 msgstr "先想清楚一个问题，就已经很不错了。"
 

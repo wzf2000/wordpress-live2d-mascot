@@ -45,8 +45,21 @@ async function startFixture(options = {}) {
       if (url.searchParams.get('period') === '1') for (const c of Object.values(config.characters)) c.dialogue.welcome.enabled = false;
       if (url.searchParams.has('long')) for (const c of Object.values(config.characters)) c.dialogue.click.lines = [url.searchParams.get('long') === 'zh' ? '欢迎阅读'.repeat(25) : 'W'.repeat(300)];
       if (url.searchParams.get('omitBeta') === '1') delete config.characters.beta;
-      return send('text/html; charset=utf-8', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mascot synthetic browser fixture</title><link rel="stylesheet" href="/assets/${manifest.css}"><style>body{font:16px/1.6 system-ui;margin:24px;max-width:68ch}input{font:inherit}dialog{max-width:min(420px,80vw)}.fixture-note{background:#eef4f9;padding:16px}</style></head><body><h1>Browser contract fixture</h1><p class="fixture-note">Synthetic engine and resources. No Cubism SDK, model rendering, real GPU or physical mobile acceptance.</p><label for="outside-input">External reader input</label><input id="outside-input"><button id="outside-button">Reader action</button><dialog id="reader-dialog"><p>Reading notes fixture</p></dialog><script>window.__mascotFixture={events:[],holdCreate:false,holdPlay:false,pendingCreates:[],pendingPlays:[],holdCapture:false,pendingCaptures:[],gpuQueries:0,noFrames:false};</script><script id="wzf-live2d-config" type="application/json">${JSON.stringify(config)}</script><script src="/assets/${manifest.loader}" defer></script></body></html>`);
+      const external = url.searchParams.get('externalCatalog');
+      let inlineConfig = config;
+      if (external) {
+        const { characters, core, engine, shaders, terms, snapToEdge, mobilePauseOnInput, consentText, i18n, ...bootstrap } = config;
+        const catalogPayload = { characters, core, engine, shaders, terms, snapToEdge, mobilePauseOnInput, ...(consentText ? { consentText } : {}), ...(i18n ? { i18n } : {}) };
+        if (external === 'escalate') catalogPayload.diagnosticsAllowed = true;
+        server.__catalogs = server.__catalogs || new Map();
+        const catalogPath = '/uploads/wzf-mascot/catalog-en_US-0123456789ab.json';
+        if (external !== 'fail') server.__catalogs.set(catalogPath, JSON.stringify(catalogPayload));
+        else server.__catalogs.delete(catalogPath);
+        inlineConfig = { ...bootstrap, catalogUrl: external === 'crossOrigin' ? 'https://other.invalid' + catalogPath : catalogPath };
+      }
+      return send('text/html; charset=utf-8', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mascot synthetic browser fixture</title><link rel="stylesheet" href="/assets/${manifest.css}"><style>body{font:16px/1.6 system-ui;margin:24px;max-width:68ch}input{font:inherit}dialog{max-width:min(420px,80vw)}.fixture-note{background:#eef4f9;padding:16px}</style></head><body><h1>Browser contract fixture</h1><p class="fixture-note">Synthetic engine and resources. No Cubism SDK, model rendering, real GPU or physical mobile acceptance.</p><label for="outside-input">External reader input</label><input id="outside-input"><button id="outside-button">Reader action</button><dialog id="reader-dialog"><p>Reading notes fixture</p></dialog><script>window.__mascotFixture={events:[],holdCreate:false,holdPlay:false,pendingCreates:[],pendingPlays:[],holdCapture:false,pendingCaptures:[],gpuQueries:0,noFrames:false};</script><script id="wzf-live2d-config" type="application/json">${JSON.stringify(inlineConfig)}</script><script src="/assets/${manifest.loader}" defer></script></body></html>`);
     }
+    if (server.__catalogs?.has(url.pathname)) return send('application/json', server.__catalogs.get(url.pathname));
     if (url.pathname === '/assets/' + manifest.loader) return send('text/javascript', fs.readFileSync(path.join(root, 'plugin', manifest.loader)));
     if (url.pathname === '/assets/' + manifest.css) return send('text/css', fs.readFileSync(path.join(root, 'plugin', manifest.css)));
     if (url.pathname === '/synthetic/core.js') return send('text/javascript', '/* Synthetic marker, not Cubism Core. */ window.Live2DCubismCore={syntheticOnly:true};');

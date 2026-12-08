@@ -8,6 +8,60 @@
   } catch {
     return;
   }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return;
+  const hasCharacters = (value) =>
+    !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0;
+  const catalogSource = (raw) => {
+    if (typeof raw !== 'string' || !raw) return null;
+    try {
+      const url = new URL(raw, location.href);
+      if (
+        !['https:', 'http:'].includes(url.protocol) ||
+        url.origin !== location.origin ||
+        url.username ||
+        url.password
+      )
+        return null;
+      return url.href;
+    } catch {
+      return null;
+    }
+  };
+  const mergeCatalog = (catalog) => {
+    if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog) || !hasCharacters(catalog.characters))
+      return false;
+    // Bootstrap fields from the inline script stay authoritative over static catalog JSON.
+    const merged = { ...catalog, ...config };
+    merged.characters = catalog.characters;
+    if (catalog.i18n && typeof catalog.i18n === 'object' && !Array.isArray(catalog.i18n)) {
+      merged.i18n = {
+        ...catalog.i18n,
+        ...(config.i18n && typeof config.i18n === 'object' && !Array.isArray(config.i18n) ? config.i18n : {}),
+      };
+    }
+    config = merged;
+    return true;
+  };
+  const loadCatalog = async () => {
+    if (hasCharacters(config.characters)) return true;
+    const url = catalogSource(config.catalogUrl);
+    if (!url) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url, {
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      if (!response.ok) return false;
+      const catalog = await response.json();
+      return mergeCatalog(catalog);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   const t = (message, ...values) => {
     const translated = config.i18n && Object.hasOwn(config.i18n, message) && typeof config.i18n[message] === 'string' ? config.i18n[message] : message;
     return translated.replace(/%([1-9]\d*)\$s/g, (match, index) => String(values[Number(index) - 1] ?? match));
@@ -2958,7 +3012,17 @@
     paint();
     apply();
   };
-  if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+  const domReady = () =>
+    document.readyState === 'loading'
+      ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
+      : Promise.resolve();
+  if (hasCharacters(config.characters)) {
+    if (document.readyState === 'loading')
+      document.addEventListener('DOMContentLoaded', start, { once: true });
+    else start();
+  } else if (catalogSource(config.catalogUrl)) {
+    Promise.all([domReady(), loadCatalog()]).then(([, ok]) => {
+      if (ok) start();
+    });
+  }
 })();

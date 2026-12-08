@@ -121,7 +121,11 @@ function wzf_mascot_resources_update($config) {
     global $wzf_mascot_guard_scopes;
     if (!array_filter($wzf_mascot_guard_scopes ?? [], function($scope) { return $scope['kind'] === 'resource'; })) throw wzf_mascot_guard_error();
     wzf_mascot_uploads(); // Reject a changed root/guard before any WP API write.
-    return update_option(WZF_MASCOT_OPTION, $config, false);
+    $updated = update_option(WZF_MASCOT_OPTION, $config, false);
+    if ($updated && function_exists('wzf_mascot_catalog_refresh')) {
+        wzf_mascot_catalog_refresh($config);
+    }
+    return $updated;
 }
 function wzf_mascot_task_begin($kind) {
     if (!current_user_can('manage_options')) throw new RuntimeException(__('Administrator permission is required.', 'live2d-show'));

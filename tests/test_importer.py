@@ -200,9 +200,18 @@ class ImporterTests(unittest.TestCase):
         function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
         function wp_json_encode($s,$f){return json_encode($s,$f);}
         require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
-        ob_start(); wzf_haru_output(); $html=ob_get_clean();
-        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$html,$match);
-        echo json_encode(['ok'=>true,'config'=>json_decode($match[1],true),'html'=>$html]);""")
+        $footer=[];
+        ob_start(); wzf_haru_output(); $head=ob_get_clean();
+        ob_start(); foreach($footer as $fn) $fn(); $foot=ob_get_clean();
+        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$foot,$match);
+        $boot=json_decode($match[1],true);
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($boot['catalogUrl'])),true);
+        echo json_encode(['ok'=>true,'boot'=>$boot,'rawLen'=>strlen($match[1]),'config'=>array_merge($catalog,$boot),'head'=>$head,'foot'=>$foot]);""")
+        self.assertLess(report['rawLen'], 600)
+        self.assertIn('catalogUrl', report['boot'])
+        self.assertNotIn('characters', report['boot'])
+        self.assertNotIn('wzf-live2d-config', report['head'])
+        self.assertIn('wzf-live2d-config', report['foot'])
         config=report['config']
         self.assertEqual(config['core'],'https://example.invalid/uploads/wzf-mascot/core-test/core.js')
         self.assertEqual(set(config['characters']),{'first-character'})
@@ -286,9 +295,13 @@ class ImporterTests(unittest.TestCase):
         function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
         function wp_json_encode($s,$f){return json_encode($s,$f);}
         require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
-        ob_start();wzf_haru_output();$html=ob_get_clean();
+        $footer=[];
+        ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$html=ob_get_clean();
         preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$html,$match);
-        echo json_encode(['ok'=>true,'config'=>json_decode($match[1],true)]);""")
+        $boot=json_decode($match[1],true);
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($boot['catalogUrl'])),true);
+        echo json_encode(['ok'=>true,'config'=>array_merge($catalog,$boot)]);""")
         config=report['config']
         self.assertEqual(config['terms'],'https://example.invalid/uploads/wzf-mascot/terms/site.html')
         self.assertEqual(config['termsVersion'],'legacy-v1')
@@ -538,11 +551,17 @@ class ImporterTests(unittest.TestCase):
         function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
         function wp_json_encode($s,$f){return json_encode($s,$f);}
         require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
-        ob_start();wzf_haru_output();$html=ob_get_clean();
+        $footer=[];
+        ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$html=ob_get_clean();
         preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$html,$match);
+        $boot=json_decode($match[1],true);
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($boot['catalogUrl'])),true);
         $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['status']='disabled';
+        $footer=[];
         ob_start();wzf_haru_output();$empty=ob_get_clean();
-        echo json_encode(['config'=>json_decode($match[1],true),'empty'=>$empty]);""")
+        ob_start();foreach($footer as $fn)$fn();$empty.=ob_get_clean();
+        echo json_encode(['config'=>array_merge($catalog,$boot),'empty'=>$empty]);""")
         self.assertEqual(set(report['config']['characters']),{'legacy_character'})
         self.assertNotIn('status',report['config']['characters']['legacy_character'])
         self.assertNotIn('history',report['config']);self.assertEqual(report['empty'],'')
@@ -717,10 +736,14 @@ class ImporterTests(unittest.TestCase):
         function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
         function wp_json_encode($s,$f){return json_encode($s,$f);}
         require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
-        $before=get_option(WZF_MASCOT_OPTION);ob_start();wzf_haru_output();$html=ob_get_clean();
+        $before=get_option(WZF_MASCOT_OPTION);$footer=[];
+        ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$html=ob_get_clean();
         preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$html,$match);
+        $boot=json_decode($match[1],true);
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($boot['catalogUrl'])),true);
         $report=wzf_mascot_display_report($before);
-        echo json_encode(['config'=>json_decode($match[1],true),'report'=>$report,'unchanged'=>$before===get_option(WZF_MASCOT_OPTION),'lock'=>get_option(WZF_MASCOT_LOCK)]);"""
+        echo json_encode(['config'=>array_merge($catalog,$boot),'report'=>$report,'unchanged'=>$before===get_option(WZF_MASCOT_OPTION),'lock'=>get_option(WZF_MASCOT_LOCK)]);"""
         report = self.php(body)
         self.assertEqual(set(report['config']['characters']), {'legacy_character', '23'})
         self.assertEqual(report['config']['characters']['legacy_character']['renderScale'], 1.1)
@@ -762,12 +785,12 @@ class ImporterTests(unittest.TestCase):
         echo json_encode($rows);
         """)
         ordinary, shortcode, companion, late = rows
-        self.assertEqual(ordinary[1], '')
-        self.assertEqual(late, ordinary)
+        self.assertEqual(ordinary, shortcode)
         self.assertEqual(shortcode, companion)
-        head, footer = shortcode
+        self.assertEqual(late[1], '')
+        head, footer = ordinary
         self.assertEqual(head, '<link rel="stylesheet" href="/style.css">')
-        self.assertEqual(head + footer, ordinary[0])
+        self.assertEqual(head + footer, late[0])
         self.assertEqual(footer.count('id="wzf-live2d-config"'), 1)
         self.assertEqual(footer.count('<script defer src="/loader.js"></script>'), 1)
         self.assertLess(footer.index('wzf-live2d-config'), footer.index('/loader.js'))
@@ -826,6 +849,100 @@ class ImporterTests(unittest.TestCase):
         result=subprocess.run(['php','-r',code],env=env,capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(result.stdout,'');self.assertEqual(result.stderr,'')
+
+    def test_external_catalog_generation_update_pruning_and_inline_size(self):
+        report=self.php(self.settings_setup()+"""
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        for($i=1;$i<=22;$i++) {
+            $options[WZF_MASCOT_OPTION]['characters']['char-'.$i]=array_replace($c,['name'=>'Character '.$i,'credit'=>'Credit text for character '.$i,'dialogue'=>['welcome'=>['enabled'=>true,'cooldown'=>60,'lines'=>['Welcome line 1 for character '.$i,'Welcome line 2 for character '.$i]],'click'=>['enabled'=>true,'cooldown'=>20,'lines'=>['Click line 1 for character '.$i,'Click line 2 for character '.$i]],'idle'=>['enabled'=>true,'cooldown'=>90,'lines'=>['Idle line 1 for character '.$i,'Idle line 2 for character '.$i]]]]);
+        }
+        $locale='zh_CN';
+        function determine_locale(){global $locale; return $locale;}
+        function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        // Trigger eager generation via wzf_mascot_resources_update.
+        $task=wzf_mascot_task_begin('settings');
+        $cfg=$options[WZF_MASCOT_OPTION];
+        wzf_mascot_resources_update($cfg);
+        wzf_mascot_task_end($task);
+        $after_first=array_values(array_map('basename',glob($u['path'].'/catalog-*.json')));
+        // Also generate an en_US catalog via lazy render so we verify per-locale pruning.
+        $locale='en_US';
+        $footer=[];ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$en_foot=ob_get_clean();
+        $en_files=array_values(array_map('basename',glob($u['path'].'/catalog-en_US-*.json')));
+        // Switch back to zh_CN, mutate option via wzf_mascot_resources_update -> new hash, stale zh_CN pruned, en_US kept.
+        $locale='zh_CN';
+        $task=wzf_mascot_task_begin('settings');
+        $cfg['characters']['char-1']['name']='Renamed Character 1';
+        wzf_mascot_resources_update($cfg);
+        wzf_mascot_task_end($task);
+        $after_update_zh=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        $after_update_en=array_values(array_map('basename',glob($u['path'].'/catalog-en_US-*.json')));
+        // Render zh_CN and measure inline bootstrap byte size vs catalog byte size.
+        $footer=[];ob_start();wzf_haru_output();$head=ob_get_clean();
+        ob_start();foreach($footer as $fn)$fn();$foot=ob_get_clean();
+        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$foot,$match);
+        $boot=json_decode($match[1],true);
+        $cat_path=$u['path'].'/'.basename($boot['catalogUrl']);
+        $cat_raw=file_get_contents($cat_path);
+        // Delete file to test lazy regeneration on cache miss during render.
+        unlink($cat_path);
+        $footer=[];ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$miss_foot=ob_get_clean();
+        $regenerated=is_file($cat_path);
+        // Disable all characters via wzf_mascot_resources_update -> prunes all catalogs.
+        $task=wzf_mascot_task_begin('lifecycle');
+        foreach($cfg['characters'] as &$row) $row['status']='disabled'; unset($row);
+        wzf_mascot_resources_update($cfg);
+        wzf_mascot_task_end($task);
+        $after_disable=array_values(array_map('basename',glob($u['path'].'/catalog-*.json')));
+        echo json_encode(['afterFirst'=>$after_first,'enFiles'=>$en_files,'afterUpdateZh'=>$after_update_zh,'afterUpdateEn'=>$after_update_en,'inlineBytes'=>strlen($match[1]),'catalogBytes'=>strlen($cat_raw),'characterCount'=>count(json_decode($cat_raw,true)['characters']),'boot'=>$boot,'head'=>$head,'regenerated'=>$regenerated,'afterDisable'=>$after_disable,'expectedName'=>'catalog-zh_CN-'.substr(hash('sha256',$cat_raw),0,12).'.json']);""")
+        self.assertEqual(len(report['afterFirst']), 1)
+        self.assertTrue(report['afterFirst'][0].startswith('catalog-zh_CN-'))
+        self.assertEqual(len(report['enFiles']), 1)
+        self.assertEqual(len(report['afterUpdateZh']), 1)
+        self.assertNotEqual(report['afterFirst'][0], report['afterUpdateZh'][0])
+        self.assertEqual(report['afterUpdateEn'], report['enFiles'])
+        self.assertEqual(report['afterUpdateZh'][0], report['expectedName'])
+        self.assertEqual(report['characterCount'], 23)
+        self.assertLess(report['inlineBytes'], 500)
+        self.assertGreater(report['catalogBytes'], 10000)
+        self.assertNotIn('characters', report['boot'])
+        self.assertNotIn('i18n', report['boot'])
+        self.assertNotIn('wzf-live2d-config', report['head'])
+        self.assertTrue(report['regenerated'])
+        self.assertEqual(report['afterDisable'], [])
+
+    def test_unwritable_or_missing_uploads_falls_back_to_inline_json(self):
+        report=self.php(self.settings_setup()+"""
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        function is_admin(){return false;}function admin_url($p){return '/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return '/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $missing=wzf_mascot_catalog_write(['path'=>$u['path'].'/does-not-exist','url'=>$u['url']],'en_US',['characters'=>['a'=>[]]]);
+        chmod($u['path'], 0555);
+        $footer=[];
+        ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$foot=ob_get_clean();
+        chmod($u['path'], 0755);
+        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$foot,$match);
+        $inline=json_decode($match[1],true);
+        echo json_encode(['missing'=>$missing,'hasCatalogUrl'=>array_key_exists('catalogUrl',$inline),'characters'=>array_keys($inline['characters']??[]),'hasI18n'=>!empty($inline['i18n']),'catalogFiles'=>glob($u['path'].'/catalog-*.json')]);""")
+        self.assertIsNone(report['missing'])
+        self.assertFalse(report['hasCatalogUrl'])
+        self.assertEqual(report['characters'], ['legacy_character'])
+        self.assertTrue(report['hasI18n'])
+        self.assertEqual(report['catalogFiles'], [])
 
 
 if __name__ == '__main__': unittest.main()

@@ -340,7 +340,17 @@ def main():
     def front(opener=None):
         status, html = request(opener or anonymous, '/'); assert status == 200
         m = re.search(r'<script id="wzf-live2d-config"[^>]*>(.*?)</script>', html, re.S)
-        return json.loads(m[1]) if m else None
+        if not m: return None
+        config = json.loads(m[1])
+        if isinstance(config.get('catalogUrl'), str) and 'characters' not in config:
+            assert len(m[1].encode('utf-8')) < 600
+            parsed = urllib.parse.urlparse(config['catalogUrl'])
+            c_status, c_raw = request(opener or anonymous, parsed.path)
+            assert c_status == 200
+            catalog = json.loads(c_raw)
+            merged = dict(catalog); merged.update(config)
+            return merged
+        return config
     def form(action, operation=None, character='legacy_character'):
         status, html = request(admin, '/wp-admin/options-general.php?page=wzf-mascot&character=' + character); assert status == 200
         return next(f for f in Forms(html).forms if f.get('action') == action and (operation is None or f.get('operation') == operation))

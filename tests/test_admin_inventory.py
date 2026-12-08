@@ -408,5 +408,27 @@ class AdminInventoryTests(unittest.TestCase):
         self.assertTrue(result['same']);self.assertFalse(result['created'])
         self.assertTrue(result['report']['cleanupReview']['complete']);self.assertEqual(result['report']['cleanupReview']['rows'],[])
 
+    def test_generated_catalog_files_are_protected_and_never_unreferenced_or_due(self):
+        report=self.php(self.review_setup()+'''
+        $valid=['catalog-zh_CN-0123456789ab.json','catalog-en_US-abcdef012345.json'];
+        foreach($valid as $name){file_put_contents($u['path'].'/'.$name,'{}');touch($u['path'].'/'.$name,$old);}
+        file_put_contents($u['path'].'/catalog-not-a-hash.json','{}');touch($u['path'].'/catalog-not-a-hash.json',$old);
+        mkdir($u['path'].'/nested');file_put_contents($u['path'].'/nested/catalog-en_US-0123456789ab.json','{}');
+        touch($u['path'].'/nested/catalog-en_US-0123456789ab.json',$old);touch($u['path'].'/nested',$old);
+        $inv=wzf_mascot_disk_inventory($options[WZF_MASCOT_OPTION],[],30);
+        $quarantine_blocked=false;
+        try{wzf_mascot_recovery_references($options[WZF_MASCOT_OPTION],'catalog-zh_CN-0123456789ab.json');}catch(Throwable $e){$quarantine_blocked=true;}
+        echo json_encode(['paths'=>$inv['paths'],'review'=>$inv['cleanupReview'],'label'=>wzf_mascot_inventory_label('generated-catalog'),'quarantineBlocked'=>$quarantine_blocked]);''')
+        kinds={row['path']:row['kind'] for row in report['paths']}
+        review={row['path']:row['status'] for row in report['review']['rows']}
+        for name in ['catalog-zh_CN-0123456789ab.json','catalog-en_US-abcdef012345.json']:
+            self.assertEqual(kinds[name], 'generated-catalog')
+            self.assertEqual(review[name], 'protected')
+        self.assertEqual(kinds['catalog-not-a-hash.json'], 'unreferenced')
+        self.assertEqual(review['catalog-not-a-hash.json'], 'due')
+        self.assertEqual(kinds['nested/catalog-en_US-0123456789ab.json'], 'unreferenced')
+        self.assertEqual(report['label'], 'Generated catalog cache')
+        self.assertTrue(report['quarantineBlocked'])
+
 
 if __name__ == '__main__': unittest.main()

@@ -199,6 +199,7 @@ function wzf_mascot_inventory_classify($relative, $references) {
         }
         if (in_array($relative, ['index.html', '.htaccess', 'web.config', WZF_MASCOT_GUARD_FILE, WZF_MASCOT_RESOURCE_GUARD_FILE], true)) $kinds[] = 'directory-guard';
         if ($relative === WZF_MASCOT_ACCOUNT_GUARD_DIR || str_starts_with($relative, WZF_MASCOT_ACCOUNT_GUARD_DIR . '/')) $kinds[] = 'directory-guard';
+        if (preg_match('/\A(?:catalog-[A-Za-z0-9_-]{1,32}-[0-9a-f]{12}\.json|\.catalog-[A-Za-z0-9_-]{1,32}-[0-9a-f]{16}\.tmp)\z/D', $relative)) $kinds[] = 'generated-catalog';
         if (preg_match('~(?:^|/)core-[^/]+(?:/|$)~', $relative)) $kinds[] = 'retained-core';
         if (preg_match('~(?:^|/)stage-[^/]+(?:/|$)~', $relative)) $kinds[] = 'staging';
         if ($kinds) return implode(', ', array_unique($kinds));
@@ -362,6 +363,6 @@ function wzf_mascot_inventory_panel($config) {
     echo '</section>';
 }
 function wzf_mascot_inventory_label($kind) {
-    $labels = ['directory-guard'=>__('Directory protection file', 'live2d-show'), 'retained-core'=>__('Retained Core directory / manual review', 'live2d-show'), 'staging'=>__('Staging / preserve', 'live2d-show'), 'shared-core'=>__('Shared Core', 'live2d-show'), 'shared-terms'=>__('Shared terms', 'live2d-show'), 'current-model'=>__('Current model directory', 'live2d-show'), 'previous-model'=>__('Previous model directory', 'live2d-show'), 'current-thumbnail'=>__('Current thumbnail', 'live2d-show'), 'previous-thumbnail'=>__('Previous thumbnail', 'live2d-show'), 'unknown'=>__('Unknown / protected', 'live2d-show'), 'unreferenced'=>__('Unreferenced / preserve', 'live2d-show')];
+    $labels = ['directory-guard'=>__('Directory protection file', 'live2d-show'), 'generated-catalog'=>__('Generated catalog cache', 'live2d-show'), 'retained-core'=>__('Retained Core directory / manual review', 'live2d-show'), 'staging'=>__('Staging / preserve', 'live2d-show'), 'shared-core'=>__('Shared Core', 'live2d-show'), 'shared-terms'=>__('Shared terms', 'live2d-show'), 'current-model'=>__('Current model directory', 'live2d-show'), 'previous-model'=>__('Previous model directory', 'live2d-show'), 'current-thumbnail'=>__('Current thumbnail', 'live2d-show'), 'previous-thumbnail'=>__('Previous thumbnail', 'live2d-show'), 'unknown'=>__('Unknown / protected', 'live2d-show'), 'unreferenced'=>__('Unreferenced / preserve', 'live2d-show')];
     return implode(', ', array_map(function($code) use ($labels) { return $labels[$code] ?? $code; }, explode(', ', $kind)));
 }
