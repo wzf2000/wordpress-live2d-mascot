@@ -2788,7 +2788,8 @@
       // Keep all existing-reader DOM knowledge here. Observe a complete mutation batch,
       // so moving a panel between a dock and dialog cannot briefly resume the mascot.
       // A removed chapter no longer has its .pn-novel ancestor when observed.
-      const selector = 'dialog,[data-reader],.pagenest-reading-rail,.pagenest-notes-slot,.llmn-panel,.llmc-panel,[data-pagenest-reading-panel],.pagenest-pc-panel';
+      const shortLandscape = matchMedia('(orientation: landscape) and (max-height: 500px)');
+      const selector = 'dialog,.pn-novel,[data-reader],.pagenest-reading-rail,.pagenest-notes-slot,.llmn-panel,.llmc-panel,[data-pagenest-reading-panel],.pagenest-pc-panel';
       const own = (node) =>
         [button, panel, panelToggle, host, consent, controlsDock, dragHandle].some(
           (element) => element && (element === node || element.contains(node)),
@@ -2811,7 +2812,10 @@
             )].some(visible),
         );
         const chapterOpen = [...document.querySelectorAll('.pn-novel [data-reader]:not([hidden])')].some(visible);
-        setSuspension('reading-ui', dialogOpen || dockOpen || chapterOpen);
+        // Match PageNest's short reading viewport. The floating dock covers shelf actions here.
+        const compactShelf = shortLandscape.matches &&
+          [...document.querySelectorAll('.pn-novel[data-novel-config]')].some(visible);
+        setSuspension('reading-ui', dialogOpen || dockOpen || chapterOpen || compactShelf);
       };
       const relevant = (node) =>
         node.nodeType === Node.ELEMENT_NODE &&
@@ -2833,7 +2837,7 @@
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['open', 'hidden', 'class'],
+        attributeFilter: ['open', 'hidden', 'class', 'data-novel-config'],
       });
       window.addEventListener('resize', sync);
       document.addEventListener('pagenest-reading-layout', sync);

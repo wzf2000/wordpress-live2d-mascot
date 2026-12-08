@@ -325,6 +325,36 @@ if (output) fs.mkdirSync(output, { recursive: true });
       assert.equal(await preference(), before);
       await page.locator('#novel-fixture').evaluate(node => node.remove());
     });
+    await run('A short landscape bookshelf clears the dock and preserves the display preference', async () => {
+      const original = page.viewportSize();
+      const dock = page.locator('.wzf-haru-dock');
+      const preference = () => page.evaluate(() => localStorage.getItem('wzfl-mascot'));
+      const before = await preference();
+      await page.setViewportSize({width:844,height:390});
+      await dock.waitFor({state:'visible'});
+      await page.evaluate(() => {
+        const shelf = document.createElement('section');
+        shelf.className = 'pn-novel';
+        shelf.dataset.novelConfig = '{}';
+        shelf.innerHTML = '<button>Private shelf</button><div data-reader hidden>Chapter</div>';
+        document.body.append(shelf);
+      });
+      const shelf = page.locator('.pn-novel[data-novel-config]');
+      await dock.waitFor({state:'hidden',timeout:3000});
+      assert.equal(await page.locator('#wzf-haru-character').isVisible(),false);
+      await page.setViewportSize({width:844,height:501});
+      await dock.waitFor({state:'visible'});
+      await page.setViewportSize({width:844,height:500});
+      await dock.waitFor({state:'hidden'});
+      await shelf.evaluate(node => node.hidden = true);
+      await dock.waitFor({state:'visible'});
+      await shelf.evaluate(node => node.hidden = false);
+      await dock.waitFor({state:'hidden'});
+      await shelf.evaluate(node => node.remove());
+      await dock.waitFor({state:'visible'});
+      await page.setViewportSize(original);
+      assert.equal(await preference(),before);
+    });
     await run('reading DOM and multiple suspension sources compose; visibility/page lifecycle pause and resume', async () => {
       await page.evaluate(() => document.getElementById('reader-dialog').showModal());
       await wait(page, { suspended: true, paused: true });
@@ -806,7 +836,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
         assert.equal((await status(p)).failed,false);
       } finally {await isolated.close();}
     });
-    await context.close(); report.complete = checks.length === 29;
+    await context.close(); report.complete = checks.length === 30;
     assert.equal(report.complete, true);
   } catch (error) {
     report.failure = String(error.message); throw error;
