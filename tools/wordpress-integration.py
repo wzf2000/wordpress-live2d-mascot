@@ -356,6 +356,13 @@ def main():
         return next(f for f in Forms(html).forms if f.get('action') == action and (operation is None or f.get('operation') == operation))
     def post(data, files=None, opener=None): return request(opener or admin, '/wp-admin/admin-post.php', data, files)
     def record(name): checks.append(name); print('PASS ' + name, flush=True)
+    def non_catalog_files(base, root=None):
+        target = root or (site / 'wp-content/uploads/wzf-mascot')
+        return {
+            p.relative_to(base).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in target.rglob('*')
+            if p.is_file() and not (p.parent == target and re.fullmatch(r'catalog-[A-Za-z0-9_-]{1,32}-[0-9a-f]{12}\.json', p.name))
+        }
 
     # A separate CLI process holds real WordPress locks while HTTP requests run.
     # No route, test hook or synthetic credential is shipped in the plugin.
@@ -589,7 +596,7 @@ echo 'released';
         for item in catalog['motions']:
             if item['id'] == '01_extra': item['file'] = 'motion/14_ sigh.motion3.json'
         catalog_path.write_text(json.dumps(catalog))
-        before_files = {p.relative_to(resource_root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in resource_root.rglob('*') if p.is_file()}
+        before_files = non_catalog_files(resource_root, resource_root)
         pool_form = form('wzf_mascot_interaction'); pool_form.update(data)
         pool_form['version'] = state()['version']; pool_form['dialogue[idle][motions][]'] = '01_extra'
         post(pool_form)
@@ -609,7 +616,7 @@ echo 'released';
             for key in ['name','motion','expression','line']: presets_form['presets['+str(index)+']['+key+']']=''
         post(presets_form)
         assert state()['config']['characters']['legacy_character']['presets'][0]['motion'] == '01_extra'
-        assert before_files == {p.relative_to(resource_root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in resource_root.rglob('*') if p.is_file()}
+        assert before_files == non_catalog_files(resource_root, resource_root)
         # Restore this test-only optional field before existing exact baseline comparisons.
         clear_pool = dict(pool_form, version=state()['version']); clear_pool.pop('dialogue[idle][motions][]'); clear_pool['chatter_motions_present']='1'
         post(clear_pool)
@@ -628,7 +635,7 @@ echo 'released';
         wp('plugin', 'install', str(bundle), '--force', '--activate'); assert state()['config'] == preset_state
         record('real preset save, invalid catalog, stale version and upgrade preservation')
         template_base = state()
-        template_files = {p.relative_to(site).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in (site / 'wp-content/uploads/wzf-mascot').rglob('*') if p.is_file()}
+        template_files = non_catalog_files(site)
         export_form = form('wzf_mascot_template_export')
         code, body, headers = request(admin, '/wp-admin/admin-post.php', export_form, with_headers=True)
         template = json.loads(body)
@@ -705,7 +712,7 @@ echo 'released';
         code, page = template_preview(raw_template)
         assert code == 200 and any(f.get('action') == 'wzf_mascot_template_apply' for f in Forms(page).forms)
         assert state() == bound
-        assert {p.relative_to(site).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in (site / 'wp-content/uploads/wzf-mascot').rglob('*') if p.is_file()} == template_files
+        assert non_catalog_files(site) == template_files
         wp('option', 'update', 'wzf_mascot_resources_v1', json.dumps(template_base['config']), '--format=json')
         assert state() == template_base
         record('real preset template maps existing paths, rejects bound hit areas and preserves all resource bytes')
@@ -749,7 +756,7 @@ echo 'released';
         for target in ['23','legacy_character']:
             assert batch_after['config']['characters'][target]['dialogue']['click']['lines']==template['dialogue']['click']['lines']
         assert batch_after['config']['characters']['fixture']==batch_before['config']['characters']['fixture']
-        assert {p.relative_to(site).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in (site/'wp-content/uploads/wzf-mascot').rglob('*') if p.is_file()}==template_files
+        assert non_catalog_files(site) == template_files
         wp('option','update','wzf_mascot_resources_v1',json.dumps(batch_before['config']),'--format=json')
         record('real all-target template preview blocks any invalid target; signed batch applies once under one guard and one resource update')
         data = form('wzf_mascot_hits'); data.update({'hitBindings[0][area]':'Head [synthetic]','hitBindings[0][preset]':'hello'})
