@@ -67,6 +67,44 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
   }
   const {gl,calls}=makeGL();const stop=new AbortController();gl.texImage2D=()=>stop.abort();
   assert.throws(()=>uploadTexture(gl,valid,stop.signal),e=>e.name==='AbortError');assert.equal(calls.deleted,1);checks++;
+  // WebGL 1 POT enables trilinear mipmap + 4x capped anisotropic filtering; WebGL 1 NPOT falls back to LINEAR; WebGL 2 NPOT enables mipmap.
+  const makeMipGL=(isWebGL2=false,anisoMax=16)=>{
+    const calls={mipmaps:0,errors:0,params:[],aniso:null};
+    class FakeWebGL2 {}
+    const proto=isWebGL2?FakeWebGL2.prototype:Object.prototype;
+    const g=Object.create(proto);
+    Object.assign(g,{NO_ERROR:0,MAX_TEXTURE_SIZE:1,TEXTURE_2D:2,TEXTURE_MIN_FILTER:3,TEXTURE_MAG_FILTER:4,TEXTURE_WRAP_S:5,TEXTURE_WRAP_T:6,LINEAR:10,LINEAR_MIPMAP_LINEAR:11,CLAMP_TO_EDGE:12,RGBA:13,UNSIGNED_BYTE:14,UNPACK_PREMULTIPLY_ALPHA_WEBGL:15,
+      getParameter:(p)=>p===99?anisoMax:4096,isContextLost:()=>false,
+      getError:()=>{calls.errors++;return 0;},createTexture:()=>({}),deleteTexture:()=>{},bindTexture:()=>{},pixelStorei:()=>{},texImage2D:()=>{},
+      generateMipmap:()=>{calls.mipmaps++;},
+      texParameteri:(_t,p,v)=>{calls.params.push([p,v]);},
+      texParameterf:(_t,p,v)=>{if(p===98)calls.aniso=v;},
+      getExtension:(name)=>anisoMax!==null&&name==='EXT_texture_filter_anisotropic'?{MAX_TEXTURE_MAX_ANISOTROPY_EXT:99,TEXTURE_MAX_ANISOTROPY_EXT:98}:null,
+    });
+    return {gl:g,calls,FakeWebGL2};
+  };
+  const potGl=makeMipGL(false,16);
+  assert(uploadTexture(potGl.gl,{naturalWidth:2048,naturalHeight:1024,width:1,height:1},signal));
+  assert.equal(potGl.calls.mipmaps,1);
+  assert(potGl.calls.params.some(([p,v])=>p===potGl.gl.TEXTURE_MIN_FILTER&&v===potGl.gl.LINEAR_MIPMAP_LINEAR));
+  assert.equal(potGl.calls.aniso,4);
+  assert(potGl.calls.errors<=2);checks++;
+  const npotGl1=makeMipGL(false,16);
+  assert(uploadTexture(npotGl1.gl,{naturalWidth:1000,naturalHeight:600,width:1,height:1},signal));
+  assert.equal(npotGl1.calls.mipmaps,0);
+  assert(npotGl1.calls.params.some(([p,v])=>p===npotGl1.gl.TEXTURE_MIN_FILTER&&v===npotGl1.gl.LINEAR));
+  assert.equal(npotGl1.calls.aniso,null);
+  assert(npotGl1.calls.errors<=2);checks++;
+  const prevWebGL2=global.WebGL2RenderingContext;
+  try {
+    const npotGl2=makeMipGL(true,null);
+    global.WebGL2RenderingContext=npotGl2.FakeWebGL2;
+    assert(uploadTexture(npotGl2.gl,{naturalWidth:1000,naturalHeight:600,width:1,height:1},signal));
+    assert.equal(npotGl2.calls.mipmaps,1);
+    assert(npotGl2.calls.params.some(([p,v])=>p===npotGl2.gl.TEXTURE_MIN_FILTER&&v===npotGl2.gl.LINEAR_MIPMAP_LINEAR));
+    assert.equal(npotGl2.calls.aniso,null);
+    assert(npotGl2.calls.errors<=2);checks++;
+  } finally { global.WebGL2RenderingContext=prevWebGL2; }
   console.log(JSON.stringify({complete:true,checks,resourceOnly:true,realRenderingTested:false}));
  }finally{Object.assign(global,original);}
 })().catch(error=>{console.error(error);process.exitCode=1;});

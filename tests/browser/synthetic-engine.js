@@ -8,7 +8,7 @@
     async create(canvas, root, shaders, character, signal) {
       const id = ++sequence;
       (fixture.resourceObservers ||= []).push(character.onDiagnosticResource);
-      record({ type: 'create-start', id, root });
+      record({ type: 'create-start', id, root, webgl2: character.webgl2 === true });
       (fixture.stageCallbacks ||= []).push(character.onDiagnosticStage);
       character.onDiagnosticStage?.('model');
       const catalog = await fetch(root + 'catalog.json', { signal }).then((response) => response.json());
@@ -43,6 +43,8 @@
       const candidate = {
         catalog, disposed: false,
         capabilities:()=>({gazeParameters:['ParamAngleX','ParamEyeBallX'],hitAreas:root.includes('/alpha/')?['Head','Body']:[]}),
+        resize(width,height){if(Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&(canvas.width!==width||canvas.height!==height)){canvas.width=width;canvas.height=height;record({type:'resize',id,width,height});}},
+        setTransform(renderScale,renderX,renderY){record({type:'transform',id,renderScale,renderX,renderY});},
         setGaze(x,y){record({type:'gaze',id,x,y});},resetGaze(){record({type:'gaze-reset',id});},
         hitAreaAt(x,y){const box=canvas.getBoundingClientRect();return root.includes('/alpha/')?(y<box.y+box.height/2?'Head':'Body'):null;},
         gl: { getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }),

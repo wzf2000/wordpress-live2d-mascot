@@ -196,7 +196,41 @@ export function uploadTexture(
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    const isPot = (n: number) => n > 0 && (n & (n - 1)) === 0;
+    const isWebGL2 =
+      typeof WebGL2RenderingContext !== 'undefined' &&
+      gl instanceof WebGL2RenderingContext;
+    const canMipmap =
+      typeof gl.generateMipmap === 'function' &&
+      typeof gl.LINEAR_MIPMAP_LINEAR === 'number' &&
+      (isWebGL2 || (isPot(image.naturalWidth) && isPot(image.naturalHeight)));
+    if (canMipmap) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      if (typeof gl.getExtension === 'function') {
+        const aniso =
+          gl.getExtension('EXT_texture_filter_anisotropic') ||
+          gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic') ||
+          gl.getExtension('MOZ_EXT_texture_filter_anisotropic');
+        if (
+          aniso &&
+          typeof aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT === 'number' &&
+          typeof aniso.TEXTURE_MAX_ANISOTROPY_EXT === 'number' &&
+          typeof gl.texParameterf === 'function'
+        ) {
+          const maxAniso = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+          if (typeof maxAniso === 'number' && Number.isFinite(maxAniso) && maxAniso > 1) {
+            gl.texParameterf(
+              gl.TEXTURE_2D,
+              aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+              Math.min(4, maxAniso),
+            );
+          }
+        }
+      }
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
