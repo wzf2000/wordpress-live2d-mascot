@@ -2,15 +2,15 @@
 
 [文档首页](index.md) · [常见问题](TROUBLESHOOTING.md) · [English setup](DISTRIBUTION.md#administrator-setup)
 
-适用于 3.13.5。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
+适用于 3.14.0。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
 
 ## 1. 下载并安装插件
 
-[**下载 WordPress 安装包：wordpress-live2d-mascot-3.13.5.zip**](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.13.5/wordpress-live2d-mascot-3.13.5.zip)
+[**下载 WordPress 安装包：wordpress-live2d-mascot-3.14.0.zip**](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.0/wordpress-live2d-mascot-3.14.0.zip)
 
 在后台打开 **插件 → 安装插件 → 上传插件**，上传此 ZIP，安装并启用。在站点或网络后台插件列表的操作区，以及本插件说明区，可通过 **设置** 直达资源配置（仅对具备设置权限的管理员显示），也可通过 **文档／反馈** 打开项目说明与 issue 页面。安装包的顶层目录为 `live2d-show/`。
 
-发行页中的 `*-source.zip` 和 GitHub 自动提供的 **Source code** 用于开发；后台安装请选上面的完整安装附件。可用发行页的 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.13.5/SHA256SUMS) 核对下载。
+发行页中的 `*-source.zip` 和 GitHub 自动提供的 **Source code** 用于开发；后台安装请选上面的完整安装附件。可用发行页的 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.0/SHA256SUMS) 核对下载。
 
 ## 2. 导入自己取得的 Core
 
@@ -24,7 +24,7 @@
 
 使用官方角色时，须填写权利人要求的署名，并向访问者提供来源及特别使用条件；默认的“管理员导入资源”不能代替版权声明。首次角色 ID 可以自定，无须命名为 `haru`。
 
-导入后，在 **角色管理 → 编辑** 中可调整名称、署名、默认大小（140–260 像素，步长 10）、垂直偏移（-100–100%）与动作。待机必选，欢迎可关闭，招呼可多选或全部取消。既有浏览器大小偏好优先。保存只更新这些字段，保留模型路径、条款及其他服务器配置；不修改模型文件。并发导入或设置修改会拒绝冲突请求，请刷新后重新编辑。打开设置页不会迁移或改写旧配置。
+导入后，在 **角色管理 → 编辑** 中可调整名称、署名、默认大小（140–260 像素，步长 10）、垂直偏移（-100–100%）、高级渲染参数（缩放／X／Y／WebGL 2／条款锚点）、自定义动作与表情显示名，以及待机、欢迎与问候动作轮播顺序；右侧支持实时 Live2D 预览与（在许可允许时）一键截帧保存缩略图。待机必选，欢迎可关闭，招呼可多选、排序或全部取消。既有浏览器大小偏好优先。保存只更新对应设置字段，保留模型路径及其他服务器配置；不修改模型文件。并发导入或设置修改会拒绝冲突请求，请刷新后重新编辑。打开设置页不会迁移或改写旧配置。
 
 ## 4. 在前台显示并确认效果
 
