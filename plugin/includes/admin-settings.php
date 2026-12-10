@@ -39,7 +39,13 @@ function wzf_mascot_character_catalog($character) {
     return $result;
 }
 function wzf_mascot_character_motions($character) {
-    return array_map(function($motion) { return $motion['label']; }, wzf_mascot_character_catalog($character));
+    $overrides = is_array($character['motionLabels'] ?? null) ? $character['motionLabels'] : [];
+    $result = [];
+    foreach (wzf_mascot_character_catalog($character) as $id => $motion) {
+        $custom = isset($overrides[$id]) && is_string($overrides[$id]) ? trim($overrides[$id]) : '';
+        $result[$id] = ($custom !== '' && strlen($custom) <= 120 && strip_tags($custom) === $custom && !preg_match('/[\x00-\x1f\x7f]/', $custom)) ? $custom : $motion['label'];
+    }
+    return $result;
 }
 // Read-only runtime reference checks, also usable by administrator diagnostics.
 function wzf_mascot_character_runtime_files($character) {
@@ -114,7 +120,8 @@ function wzf_mascot_layout_panel($config) {
 add_action('admin_post_wzf_mascot_layout', 'wzf_mascot_layout_post');
 function wzf_mascot_save_character($id, $version, $fields) {
     if (!current_user_can('manage_options')) throw new RuntimeException(__('Administrator permission is required.', 'live2d-show'));
-    if (!is_string($id) || !is_string($version) || !preg_match('/\A[0-9a-f]{64}\z/D', $version) || !is_array($fields) || array_diff(array_keys($fields), ['name','credit','size','offset','idle','welcome','greetings'])) throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
+    $allowed_keys = ['name','credit','size','offset','idle','welcome','greetings','renderScale','renderX','renderY','webgl2','termsAnchor','motionLabels','expressionLabels'];
+    if (!is_string($id) || !is_string($version) || !preg_match('/\A[0-9a-f]{64}\z/D', $version) || !is_array($fields) || array_diff(array_keys($fields), $allowed_keys)) throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
     $task = wzf_mascot_task_begin('settings');
     $token = $task['token'];
     try {
@@ -124,6 +131,7 @@ function wzf_mascot_save_character($id, $version, $fields) {
         $character = $config['characters'][$id];
         $motions = wzf_mascot_character_motions($character);
         $patch = ['name'=>trim(wzf_mascot_plain_text($fields['name'] ?? null, 200, true)), 'credit'=>wzf_mascot_plain_text($fields['credit'] ?? null, 300)];
+        $unset_keys = [];
         foreach (['size'=>[140,260], 'offset'=>[-100,100]] as $key=>$range) {
             $value = $fields[$key] ?? null;
             if ((!is_string($value) && !is_int($value) && !is_float($value)) || !is_numeric($value)) throw new RuntimeException(__('Size and offset must be valid numbers.', 'live2d-show'));
@@ -141,15 +149,53 @@ function wzf_mascot_save_character($id, $version, $fields) {
         if (count($greetings) > count($motions)) throw new RuntimeException(__('The greeting motion count is invalid.', 'live2d-show'));
         foreach ($greetings as $motion) if (!is_string($motion) || !array_key_exists($motion, $motions)) throw new RuntimeException(__('A greeting motion is not in the current character catalog.', 'live2d-show'));
         if (count(array_unique($greetings)) !== count($greetings)) throw new RuntimeException(__('Greeting motions must not be duplicated.', 'live2d-show'));
-        // Keep the existing rotation order; append newly selected motions.
-        $ordered = [];
-        foreach (is_array($character['greetings'] ?? null) ? $character['greetings'] : [] as $motion) {
-            if (is_string($motion) && in_array($motion, $greetings, true) && !in_array($motion, $ordered, true)) $ordered[] = $motion;
+        $patch['greetings'] = array_values($greetings);
+        foreach (['renderScale'=>[0.25, 4.0], 'renderX'=>[-2.0, 2.0], 'renderY'=>[-2.0, 2.0]] as $key=>$range) {
+            if (!array_key_exists($key, $fields)) continue;
+            $value = $fields[$key];
+            if ($value === '' || $value === null) { $unset_keys[] = $key; continue; }
+            if ((!is_string($value) && !is_int($value) && !is_float($value)) || !is_numeric($value)) throw new RuntimeException(__('Render transform values must be valid numbers.', 'live2d-show'));
+            $number = (float)$value;
+            if (!is_finite($number) || $number < $range[0] || $number > $range[1]) throw new RuntimeException(__('Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0.', 'live2d-show'));
+            $patch[$key] = $number;
         }
-        foreach ($greetings as $motion) if (!in_array($motion, $ordered, true)) $ordered[] = $motion;
-        $patch['greetings'] = $ordered;
+        if (array_key_exists('webgl2', $fields)) {
+            if (!is_bool($fields['webgl2'])) throw new RuntimeException(__('WebGL 2 option must be a boolean.', 'live2d-show'));
+            $patch['webgl2'] = $fields['webgl2'];
+        }
+        if (array_key_exists('termsAnchor', $fields)) {
+            $anchor = trim(wzf_mascot_plain_text($fields['termsAnchor'], 200));
+            if ($anchor === '') $unset_keys[] = 'termsAnchor';
+            else $patch['termsAnchor'] = $anchor;
+        }
+        if (array_key_exists('motionLabels', $fields)) {
+            if (!is_array($fields['motionLabels']) || count($fields['motionLabels']) > 1000) throw new RuntimeException(__('Custom motion labels are invalid.', 'live2d-show'));
+            $clean = [];
+            foreach ($fields['motionLabels'] as $mid => $label) {
+                $mid_key = is_int($mid) ? (string)$mid : $mid;
+                if (!is_string($mid_key) || !array_key_exists($mid_key, $motions)) throw new RuntimeException(__('A custom motion label references an unknown motion.', 'live2d-show'));
+                $text = trim(wzf_mascot_plain_text($label, 120));
+                if ($text !== '') $clean[$mid_key] = $text;
+            }
+            if ($clean) $patch['motionLabels'] = $clean;
+            else $unset_keys[] = 'motionLabels';
+        }
+        if (array_key_exists('expressionLabels', $fields)) {
+            if (!is_array($fields['expressionLabels']) || count($fields['expressionLabels']) > 1000) throw new RuntimeException(__('Custom expression labels are invalid.', 'live2d-show'));
+            $expressions = wzf_mascot_character_expressions($character);
+            $clean = [];
+            foreach ($fields['expressionLabels'] as $eid => $label) {
+                $eid_key = is_int($eid) ? (string)$eid : $eid;
+                if (!is_string($eid_key) || !array_key_exists($eid_key, $expressions)) throw new RuntimeException(__('A custom expression label references an unknown expression.', 'live2d-show'));
+                $text = trim(wzf_mascot_plain_text($label, 120));
+                if ($text !== '') $clean[$eid_key] = $text;
+            }
+            if ($clean) $patch['expressionLabels'] = $clean;
+            else $unset_keys[] = 'expressionLabels';
+        }
         // Preserve every unexposed field, including paths, terms anchors and rendering options.
         $next = array_replace($character, $patch);
+        foreach ($unset_keys as $uk) unset($next[$uk]);
         if ($next == $character) return;
         $config['characters'][$id] = $next;
         if (!wzf_mascot_resources_update($config)) throw new RuntimeException(__('Cannot save character settings.', 'live2d-show'));
@@ -170,6 +216,25 @@ function wzf_mascot_settings_post() {
         }
         $fields['greetings'] = isset($_POST['greetings']) && is_array($_POST['greetings']) ? wp_unslash($_POST['greetings']) : [];
         if (isset($_POST['greetings']) && !is_array($_POST['greetings'])) throw new RuntimeException(__('Greeting motion request is invalid.', 'live2d-show'));
+        foreach (['render_scale'=>'renderScale','render_x'=>'renderX','render_y'=>'renderY','terms_anchor'=>'termsAnchor'] as $post_key=>$field_key) {
+            if (array_key_exists($post_key, $_POST)) {
+                if (!is_string($_POST[$post_key])) throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
+                $fields[$field_key] = wp_unslash($_POST[$post_key]);
+            }
+        }
+        if (isset($_POST['webgl2_present'])) {
+            if (isset($_POST['webgl2']) && $_POST['webgl2'] !== '1') throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
+            $fields['webgl2'] = isset($_POST['webgl2']);
+        } elseif (isset($_POST['webgl2'])) {
+            if (!in_array($_POST['webgl2'], ['0','1'], true)) throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
+            $fields['webgl2'] = $_POST['webgl2'] === '1';
+        }
+        foreach (['motion_labels'=>'motionLabels','expression_labels'=>'expressionLabels'] as $post_key=>$field_key) {
+            if (array_key_exists($post_key, $_POST)) {
+                if (!is_array($_POST[$post_key])) throw new RuntimeException(__('Character settings request is invalid.', 'live2d-show'));
+                $fields[$field_key] = wp_unslash($_POST[$post_key]);
+            }
+        }
         wzf_mascot_save_character($id, $version, $fields);
         $notice = __('Character settings saved.', 'live2d-show');
     } catch (Throwable $e) { $notice = wzf_mascot_error_message($e); }

@@ -386,7 +386,7 @@ class ImporterTests(unittest.TestCase):
         wzf_mascot_save_character('legacy_character',$version,$fields);
         echo json_encode(['character'=>get_option(WZF_MASCOT_OPTION)['characters']['legacy_character']]);""")
         self.assertEqual(report['character']['welcome'],'legacy_extra')
-        self.assertEqual(report['character']['greetings'],['01','custom_idle','legacy_extra'])
+        self.assertEqual(report['character']['greetings'],['custom_idle','legacy_extra','01'])
 
     def test_settings_disabled_welcome_greetings_and_noop(self):
         report=self.php(self.settings_setup()+"""
@@ -1232,6 +1232,150 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(report['rolledE'], {'e_old': 'Drop Exp', 'e_smile': 'My Smile'})
         self.assertEqual(report['rerollM'], {'motion-1': 'My Greet', 'motion-2': 'My Idle'})
         self.assertEqual(report['rerollE'], {'expression-1': 'My Smile'})
+
+    def test_display_check_stays_permissive_for_legacy_render_scale_and_validates_new_types(self):
+        report = self.php(self.settings_setup() + """
+        $c = $options[WZF_MASCOT_OPTION]['characters']['legacy_character'];
+        $c['renderScale'] = 5.0;
+        unset($c['renderX'], $c['renderY'], $c['webgl2']);
+        wzf_mascot_character_display_check('legacy_character', $c, $u);
+        $valid_extended = array_replace($c, ['renderX' => -0.5, 'renderY' => 0.25, 'webgl2' => true, 'motionLabels' => ['01' => 'Hello'], 'expressionLabels' => ['e1' => 'Smile']]);
+        wzf_mascot_character_display_check('legacy_character', $valid_extended, $u);
+        $errs = [];
+        foreach ([
+            'nanX' => array_replace($c, ['renderX' => NAN]),
+            'strX' => array_replace($c, ['renderX' => 'wide']),
+            'badWebgl2' => array_replace($c, ['webgl2' => 'yes']),
+            'badLabels' => array_replace($c, ['motionLabels' => ['01' => '<b>bad</b>']]),
+        ] as $k => $bad) {
+            try { wzf_mascot_character_display_check('legacy_character', $bad, $u); $errs[$k] = null; }
+            catch (Throwable $e) { $errs[$k] = $e->getMessage(); }
+        }
+        echo json_encode(['ok' => true, 'errs' => $errs]);""")
+        self.assertTrue(report['ok'], report)
+        for k in ['nanX', 'strX', 'badWebgl2', 'badLabels']:
+            self.assertIsNotNone(report['errs'][k], f'Expected display check error for {k}')
+
+    def test_save_character_optional_render_terms_labels_and_greetings_order(self):
+        report = self.php(self.settings_setup() + """
+        $dir = $u['path'] . '/' . rtrim($options[WZF_MASCOT_OPTION]['characters']['legacy_character']['root'], '/');
+        mkdir($dir . '/exp', 0755, true);
+        file_put_contents($dir . '/exp/smile.exp3.json', '{"Type":"Live2D Expression","Parameters":[]}');
+        $cat = json_decode(file_get_contents($dir . '/catalog.json'), true);
+        $cat['expressions'] = [['id' => 'exp_smile', 'file' => 'exp/smile.exp3.json', 'label' => 'Smile']];
+        file_put_contents($dir . '/catalog.json', json_encode($cat));
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['greetings'] = ['custom_idle', '01'];
+        // Omitting optional keys preserves existing renderScale & termsAnchor.
+        $v1 = wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION));
+        wzf_mascot_save_character('legacy_character', $v1, $fields);
+        $after_omit = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        // Explicit optional keys save and exact greetings order is preserved.
+        $v2 = wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION));
+        $ext = array_replace($fields, [
+            'greetings' => ['01', 'custom_idle'],
+            'renderScale' => '1.35',
+            'renderX' => '-0.25',
+            'renderY' => '0.4',
+            'webgl2' => true,
+            'termsAnchor' => 'custom-anchor',
+            'motionLabels' => ['01' => 'Friendly Wave', 'custom_idle' => ''],
+            'expressionLabels' => ['exp_smile' => 'Happy Smile'],
+        ]);
+        wzf_mascot_save_character('legacy_character', $v2, $ext);
+        $after_ext = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        $motions_overridden = wzf_mascot_character_motions($after_ext);
+        // Empty termsAnchor and empty label overrides clear keys.
+        $v3 = wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION));
+        wzf_mascot_save_character('legacy_character', $v3, array_replace($fields, [
+            'termsAnchor' => '',
+            'motionLabels' => ['01' => ''],
+            'expressionLabels' => ['exp_smile' => ''],
+        ]));
+        $after_clear = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        // Invalid ranges and unknown label IDs are rejected.
+        $v4 = wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION));
+        $errs = [];
+        foreach ([
+            'lowScale' => array_replace($fields, ['renderScale' => 0.1]),
+            'highScale' => array_replace($fields, ['renderScale' => 4.5]),
+            'highX' => array_replace($fields, ['renderX' => 3.0]),
+            'lowY' => array_replace($fields, ['renderY' => -2.5]),
+            'badWebgl2' => array_replace($fields, ['webgl2' => '1']),
+            'unknownMotion' => array_replace($fields, ['motionLabels' => ['no_such' => 'Hi']]),
+            'htmlMotion' => array_replace($fields, ['motionLabels' => ['01' => '<b>Hi</b>']]),
+            'unknownExpr' => array_replace($fields, ['expressionLabels' => ['no_such' => 'Hi']]),
+        ] as $k => $bad) {
+            try { wzf_mascot_save_character('legacy_character', $v4, $bad); $errs[$k] = null; }
+            catch (Throwable $e) { $errs[$k] = $e->getMessage(); }
+        }
+        echo json_encode(['ok' => true, 'afterOmit' => $after_omit, 'afterExt' => $after_ext, 'motionsOverridden' => $motions_overridden, 'afterClear' => $after_clear, 'errs' => $errs]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['afterOmit']['renderScale'], 1.1)
+        self.assertEqual(report['afterOmit']['termsAnchor'], 'owner')
+        self.assertEqual(report['afterExt']['greetings'], ['01', 'custom_idle'])
+        self.assertAlmostEqual(report['afterExt']['renderScale'], 1.35)
+        self.assertAlmostEqual(report['afterExt']['renderX'], -0.25)
+        self.assertAlmostEqual(report['afterExt']['renderY'], 0.4)
+        self.assertIs(report['afterExt']['webgl2'], True)
+        self.assertEqual(report['afterExt']['termsAnchor'], 'custom-anchor')
+        self.assertEqual(report['afterExt']['motionLabels'], {'01': 'Friendly Wave'})
+        self.assertEqual(report['afterExt']['expressionLabels'], {'exp_smile': 'Happy Smile'})
+        self.assertEqual(report['motionsOverridden']['01'], 'Friendly Wave')
+        self.assertNotIn('termsAnchor', report['afterClear'])
+        self.assertNotIn('motionLabels', report['afterClear'])
+        self.assertNotIn('expressionLabels', report['afterClear'])
+        for k in ['lowScale', 'highScale', 'highX', 'lowY', 'badWebgl2', 'unknownMotion', 'htmlMotion', 'unknownExpr']:
+            self.assertIsNotNone(report['errs'][k], f'Expected rejection for {k}')
+
+    def test_frontend_payload_exports_sanitized_labels_and_thumbnail_save_returns_json_data(self):
+        thumb = self.thumbnail_fixture(64, 64)
+        report = self.php(self.settings_setup() + """
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'] . '/core-test');
+        file_put_contents($u['path'] . '/core-test/core.js', 'stub');
+        $options[WZF_MASCOT_OPTION]['core'] = ['path' => 'core-test/core.js', 'sha256' => WZF_MASCOT_CORE_SHA];
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['motionLabels'] = ['01' => '  Greet  ', 'custom_idle' => ''];
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['expressionLabels'] = ['e1' => 'Smile!'];
+        function is_admin(){return false;} function admin_url($p){return '/wp-admin/'.$p;} function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return '/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        $json_out = null;
+        function wp_send_json_success($data = null) { global $json_out; $json_out = ['success'=>true,'data'=>$data]; throw new RuntimeException('__JSON_EXIT__'); }
+        function wp_send_json_error($data = null, $status = null) { global $json_out; $json_out = ['success'=>false,'data'=>$data,'status'=>$status]; throw new RuntimeException('__JSON_EXIT__'); }
+        function wp_unslash($v) { return $v; }
+        require dirname(getenv('TEST_MODULE'), 2) . '/live2d-show.php';
+        $payload = wzf_mascot_frontend_payload($options[WZF_MASCOT_OPTION]);
+        $v0 = wzf_mascot_config_version($options[WZF_MASCOT_OPTION]);
+        $saved = wzf_mascot_save_thumbnail('legacy_character', $v0, """ + thumb + """);
+        $v1 = wzf_mascot_config_version($options[WZF_MASCOT_OPTION]);
+        // JSON mode error without rights=1
+        $GLOBALS['test_nonce_valid'] = true;
+        $_POST = ['character'=>'legacy_character', 'version'=>$v1, 'operation'=>'upload', 'response'=>'json'];
+        try { wzf_mascot_thumbnail_post(); } catch (Throwable $e) {}
+        $err_no_rights = $json_out;
+        // JSON mode clear succeeds and returns new version + null thumbnailUrl
+        $_POST = ['character'=>'legacy_character', 'version'=>$v1, 'operation'=>'clear', 'response'=>'json'];
+        try { wzf_mascot_thumbnail_post(); } catch (Throwable $e) {}
+        $ok_clear = $json_out;
+        echo json_encode([
+            'ok' => true,
+            'frontChar' => $payload['catalog']['characters']['legacy_character'] ?? null,
+            'saved' => $saved,
+            'v1Match' => ($saved['version'] ?? null) === $v1,
+            'errNoRights' => $err_no_rights,
+            'okClear' => $ok_clear,
+        ]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['frontChar'].get('motionLabels'), {'01': 'Greet'})
+        self.assertEqual(report['frontChar'].get('expressionLabels'), {'e1': 'Smile!'})
+        self.assertTrue(report['v1Match'])
+        self.assertIsNotNone(report['saved']['thumbnailUrl'])
+        self.assertFalse(report['errNoRights']['success'])
+        self.assertEqual(report['errNoRights']['status'], 400)
+        self.assertTrue(report['okClear']['success'])
+        self.assertIsNone(report['okClear']['data']['thumbnailUrl'])
+        self.assertRegex(report['okClear']['data']['version'], r'^[0-9a-f]{64}$')
 
 
 if __name__ == '__main__': unittest.main()

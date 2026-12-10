@@ -14,13 +14,22 @@ function wzf_mascot_character_display_check($id, $c, $uploads) {
         wzf_mascot_plain_text($c[$key] ?? null, 200, true);
     }
     foreach (wzf_mascot_list($c['greetings'] ?? [], 'Greetings') as $motion) wzf_mascot_plain_text($motion, 200, true);
-    foreach (['size','offset','renderScale'] as $key) {
-        if ($key === 'renderScale' && !array_key_exists($key, $c)) continue;
+    foreach (['size','offset','renderScale','renderX','renderY'] as $key) {
+        if (in_array($key, ['renderScale','renderX','renderY'], true) && !array_key_exists($key, $c)) continue;
         $v = $c[$key] ?? null;
         if ((!is_int($v) && !is_float($v) && !is_string($v)) || !is_numeric($v) || !is_finite((float)$v)) throw new RuntimeException(__('Character layout configuration is invalid.', 'live2d-show'));
     }
-    if ($c['size'] < 140 || $c['size'] > 260 || (float)$c['size'] != (int)$c['size'] || (int)$c['size'] % 10 !== 0 || abs((float)$c['offset']) > 100 || (isset($c['renderScale']) && $c['renderScale'] <= 0)) throw new RuntimeException(__('Character layout configuration is invalid.', 'live2d-show'));
+    if ($c['size'] < 140 || $c['size'] > 260 || (float)$c['size'] != (int)$c['size'] || (int)$c['size'] % 10 !== 0 || abs((float)$c['offset']) > 100 || (isset($c['renderScale']) && (float)$c['renderScale'] <= 0)) throw new RuntimeException(__('Character layout configuration is invalid.', 'live2d-show'));
+    if (array_key_exists('webgl2', $c) && !is_bool($c['webgl2'])) throw new RuntimeException(__('Character layout configuration is invalid.', 'live2d-show'));
     if (array_key_exists('termsAnchor', $c)) wzf_mascot_plain_text($c['termsAnchor'], 200);
+    foreach (['motionLabels', 'expressionLabels'] as $label_key) {
+        if (!array_key_exists($label_key, $c)) continue;
+        if (!is_array($c[$label_key]) || count($c[$label_key]) > 1000) throw new RuntimeException(__('Character layout configuration is invalid.', 'live2d-show'));
+        foreach ($c[$label_key] as $lk => $lv) {
+            wzf_mascot_plain_text(is_int($lk) ? (string)$lk : $lk, 200, true);
+            wzf_mascot_plain_text($lv, 120);
+        }
+    }
     if (!is_string($c['root'] ?? null)) throw new RuntimeException(__('Character resource path is invalid.', 'live2d-show'));
     $root = wzf_mascot_path(rtrim($c['root'], '/'));
     $file = wzf_mascot_path($c['file'] ?? null);

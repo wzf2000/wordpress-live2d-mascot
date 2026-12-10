@@ -200,6 +200,21 @@ function wzf_mascot_frontend_payload($resources): ?array {
             unset($c['presetWarnings'], $c['hitWarnings']);
             $c['hitBindings'] = wzf_mascot_hit_bindings($c['hitBindings'] ?? []);
             $c['captureAllowed'] = ($c['captureAllowed'] ?? false) === true;
+            foreach (['motionLabels', 'expressionLabels'] as $label_key) {
+                if (isset($c[$label_key]) && is_array($c[$label_key])) {
+                    $clean_labels = [];
+                    foreach ($c[$label_key] as $lk => $lv) {
+                        $key_str = is_int($lk) ? (string)$lk : $lk;
+                        if (is_string($key_str) && $key_str !== '' && is_string($lv) && trim($lv) !== '' && strlen($lv) <= 120 && strip_tags($lv) === $lv && !preg_match('/[\x00-\x1f\x7f]/', $lv)) {
+                            $clean_labels[$key_str] = trim($lv);
+                        }
+                    }
+                    if ($clean_labels) $c[$label_key] = $clean_labels;
+                    else unset($c[$label_key]);
+                } else {
+                    unset($c[$label_key]);
+                }
+            }
             $thumbnail = wzf_mascot_thumbnail_url($c);
             $thumbnail_rel = ($thumbnail !== null && is_string($c['thumbnail'] ?? null)) ? $c['thumbnail'] : null;
             unset($c['status'], $c['restoreStatus'], $c['thumbnail']);
