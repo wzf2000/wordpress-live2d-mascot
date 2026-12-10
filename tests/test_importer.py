@@ -906,10 +906,12 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(len(report['afterFirst']), 1)
         self.assertTrue(report['afterFirst'][0].startswith('catalog-zh_CN-'))
         self.assertEqual(len(report['enFiles']), 1)
-        self.assertEqual(len(report['afterUpdateZh']), 1)
-        self.assertNotEqual(report['afterFirst'][0], report['afterUpdateZh'][0])
+        # Grace retention preserves the recently superseded zh_CN catalog alongside the new one.
+        self.assertEqual(len(report['afterUpdateZh']), 2)
+        self.assertIn(report['afterFirst'][0], report['afterUpdateZh'])
+        self.assertIn(report['expectedName'], report['afterUpdateZh'])
+        self.assertNotEqual(report['afterFirst'][0], report['expectedName'])
         self.assertEqual(report['afterUpdateEn'], report['enFiles'])
-        self.assertEqual(report['afterUpdateZh'][0], report['expectedName'])
         self.assertEqual(report['characterCount'], 23)
         self.assertLess(report['inlineBytes'], 500)
         self.assertGreater(report['catalogBytes'], 10000)
@@ -918,6 +920,140 @@ class ImporterTests(unittest.TestCase):
         self.assertNotIn('wzf-live2d-config', report['head'])
         self.assertTrue(report['regenerated'])
         self.assertEqual(report['afterDisable'], [])
+
+    def test_catalog_grace_retention_expired_pruning_and_recent_cap(self):
+        report=self.php(self.settings_setup()+"""
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        $locale='zh_CN';
+        function determine_locale(){global $locale; return $locale;}
+        function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $save=function($name) use (&$options) {
+            $task=wzf_mascot_task_begin('settings');
+            $cfg=$options[WZF_MASCOT_OPTION];
+            $cfg['characters']['legacy_character']['name']=$name;
+            wzf_mascot_resources_update($cfg);
+            wzf_mascot_task_end($task);
+        };
+        $save('First');
+        $first=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        $save('Second');
+        $after_second=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        // Backdate first file past the 900s grace window and trigger a third write.
+        touch($u['path'].'/'.$first[0], time() - 1200);
+        $save('Third');
+        $after_expired=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        // Create 3 more recent revisions; cap keeps current + newest 3 recent = max 4 files.
+        $now=time();
+        foreach(['Fourth','Fifth','Sixth'] as $idx=>$label) {
+            $save($label);
+            foreach(glob($u['path'].'/catalog-zh_CN-*.json') as $p) {
+                if (filemtime($p) >= $now) touch($p, $now + $idx + 1);
+            }
+        }
+        $after_cap=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        $index_before_disable=$options[L2D_MASCOT_CATALOG_INDEX_OPTION] ?? null;
+        // Disable all characters -> immediate full prune and index removal.
+        $task=wzf_mascot_task_begin('lifecycle');
+        $cfg=$options[WZF_MASCOT_OPTION];
+        $cfg['characters']['legacy_character']['status']='disabled';
+        wzf_mascot_resources_update($cfg);
+        wzf_mascot_task_end($task);
+        $after_disable=array_values(array_map('basename',glob($u['path'].'/catalog-*.json')));
+        $index_after_disable=array_key_exists(L2D_MASCOT_CATALOG_INDEX_OPTION, $options);
+        echo json_encode(['graceSeconds'=>L2D_MASCOT_CATALOG_GRACE_SECONDS,'keepRecent'=>L2D_MASCOT_CATALOG_KEEP_RECENT,'first'=>$first,'afterSecond'=>$after_second,'afterExpired'=>$after_expired,'afterCapCount'=>count($after_cap),'hasIndexBefore'=>is_array($index_before_disable) && isset($index_before_disable['zh_CN']),'afterDisable'=>$after_disable,'hasIndexAfter'=>$index_after_disable]);""")
+        self.assertEqual(report['graceSeconds'], 900)
+        self.assertEqual(report['keepRecent'], 3)
+        self.assertEqual(len(report['afterSecond']), 2)
+        self.assertNotIn(report['first'][0], report['afterExpired'])
+        self.assertEqual(len(report['afterExpired']), 2)
+        self.assertLessEqual(report['afterCapCount'], 4)
+        self.assertTrue(report['hasIndexBefore'])
+        self.assertEqual(report['afterDisable'], [])
+        self.assertFalse(report['hasIndexAfter'])
+
+    def test_catalog_refresh_updates_existing_sibling_locales(self):
+        report=self.php(self.settings_setup()+"""
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        $locale='zh_CN'; $locale_stack=[]; $switches=[];
+        function determine_locale(){global $locale; return $locale;}
+        function switch_to_locale($next){global $locale,$locale_stack,$switches; $locale_stack[]=$locale; $locale=$next; $switches[]=$next; return true;}
+        function restore_previous_locale(){global $locale,$locale_stack; $locale=array_pop($locale_stack); return $locale;}
+        function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $stale_en=$u['path'].'/catalog-en_US-111111111111.json';
+        file_put_contents($stale_en, '{"stale":true}');
+        touch($stale_en, time() - 1200);
+        $task=wzf_mascot_task_begin('settings');
+        wzf_mascot_resources_update($options[WZF_MASCOT_OPTION]);
+        wzf_mascot_task_end($task);
+        $zh=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
+        $en=array_values(array_map('basename',glob($u['path'].'/catalog-en_US-*.json')));
+        $index=$options[L2D_MASCOT_CATALOG_INDEX_OPTION] ?? [];
+        echo json_encode(['localeAfter'=>$locale,'switches'=>$switches,'zh'=>$zh,'en'=>$en,'staleGone'=>!is_file($stale_en),'indexLocales'=>array_keys($index)]);""")
+        self.assertEqual(report['localeAfter'], 'zh_CN')
+        self.assertIn('en_US', report['switches'])
+        self.assertEqual(len(report['zh']), 1)
+        self.assertEqual(len(report['en']), 1)
+        self.assertTrue(report['staleGone'])
+        self.assertEqual(set(report['indexLocales']), {'zh_CN', 'en_US'})
+
+    def test_frontend_catalog_index_hit_avoids_db_writes_and_fails_closed_on_disk_tamper(self):
+        report=self.php(self.settings_setup()+"""
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        $second_dir=$u['path'].'/model-second'; mkdir($second_dir);
+        file_put_contents($second_dir.'/second.model3.json','{"Version":3}');
+        file_put_contents($second_dir.'/catalog.json','{"motions":[{"id":"idle","file":"idle.motion3.json","label":"Idle"}],"expressions":[]}');
+        $options[WZF_MASCOT_OPTION]['characters']['second']=array_replace($c,['name'=>'Second','root'=>'model-second/','file'=>'second.model3.json']);
+        $locale='en_US';
+        function determine_locale(){global $locale; return $locale;}
+        function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $task=wzf_mascot_task_begin('settings');
+        wzf_mascot_resources_update($options[WZF_MASCOT_OPTION]);
+        wzf_mascot_task_end($task);
+        $index_snapshot=$options[L2D_MASCOT_CATALOG_INDEX_OPTION];
+        // Trap any DB write on frontend GET.
+        $write_fail=true;
+        $hit=l2d_mascot_catalog_index_lookup($options[WZF_MASCOT_OPTION], 'en_US');
+        $footer=[];ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$foot1=ob_get_clean();
+        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$foot1,$m1);
+        $boot1=json_decode($m1[1],true);
+        // Delete second character model file on disk without updating DB -> fast path must miss immediately and isolate second.
+        unlink($second_dir.'/second.model3.json');
+        $miss_after_char_delete=l2d_mascot_catalog_index_lookup($options[WZF_MASCOT_OPTION], 'en_US');
+        $footer=[];ob_start();wzf_haru_output();ob_end_clean();
+        ob_start();foreach($footer as $fn)$fn();$foot2=ob_get_clean();
+        preg_match('~<script id="wzf-live2d-config"[^>]*>(.*?)</script>~s',$foot2,$m2);
+        $boot2=json_decode($m2[1],true);
+        $cat2=json_decode(file_get_contents($u['path'].'/'.basename($boot2['catalogUrl'])),true);
+        // Delete Core on disk without updating DB -> must fail closed with empty output immediately.
+        unlink($u['path'].'/core-test/core.js');
+        $footer=[];ob_start();wzf_haru_output();$head3=ob_get_clean();
+        ob_start();foreach($footer as $fn)$fn();$foot3=ob_get_clean();
+        echo json_encode(['hitOk'=>is_array($hit),'boot1HasCatalog'=>isset($boot1['catalogUrl']),'missOnTamper'=>$miss_after_char_delete===null,'isolatedChars'=>array_keys($cat2['characters']),'coreDeletedEmpty'=>($head3==='' && $foot3===''),'indexUnchanged'=>($options[L2D_MASCOT_CATALOG_INDEX_OPTION]===$index_snapshot)]);""")
+        self.assertTrue(report['hitOk'])
+        self.assertTrue(report['boot1HasCatalog'])
+        self.assertTrue(report['missOnTamper'])
+        self.assertEqual(report['isolatedChars'], ['legacy_character'])
+        self.assertTrue(report['coreDeletedEmpty'])
+        self.assertTrue(report['indexUnchanged'])
 
     def test_unwritable_or_missing_uploads_falls_back_to_inline_json(self):
         report=self.php(self.settings_setup()+"""
