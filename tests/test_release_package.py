@@ -11,7 +11,7 @@ import unittest
 import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from tools.package_release import SHADERS, digest, package
+from tools.package_release import SHADERS, css_banner, digest, package
 
 
 class ReleasePackageTests(unittest.TestCase):
@@ -35,6 +35,7 @@ class ReleasePackageTests(unittest.TestCase):
         # Fixture version is stable even when the real plugin advances.
         entry=self.repo/'plugin/live2d-show.php'
         entry.write_bytes(re.sub(rb'^(Version:\s*)\S+', rb'\g<1>3.5.0', entry.read_bytes(), flags=re.M))
+        entry.write_bytes(re.sub(rb"(const\s+L2D_MASCOT_VERSION\s*=\s*')[^']+'", rb"\g<1>3.5.0'", entry.read_bytes(), count=1))
         entry.write_bytes(re.sub(rb"('version'=>)'[^']+'", rb"\g<1>'3.5.0'", entry.read_bytes(), count=1))
 
     def tearDown(self): self.temp.cleanup()
@@ -107,6 +108,35 @@ class ReleasePackageTests(unittest.TestCase):
         source.write_bytes(source.read_bytes()+b'\n// changed after the build\n')
         with self.assertRaisesRegex(ValueError, 'Loader source'):
             package(self.repo,self.out)
+
+    def test_packaging_accepts_bannered_minified_css_and_rejects_stale_or_tampered_css(self):
+        source_path = self.repo/'src/style.css'
+        source_bytes = source_path.read_bytes()
+        compiled_body = b'.mascot-min{display:block}\n'
+        minified = css_banner(source_bytes, compiled_body) + compiled_body
+        css_name = 'haru-css-' + digest(minified)[:12] + '.css'
+        (self.repo/'plugin'/css_name).write_bytes(minified)
+        assets_path = self.repo/'plugin/haru-assets.json'
+        assets = json.loads(assets_path.read_bytes())
+        assets['css'] = css_name
+        assets_path.write_text(json.dumps(assets))
+        report = package(self.repo, self.out)
+        self.assertEqual(report['version'], '3.5.0')
+        shutil.rmtree(self.out)
+        # Tampered compiled body fails offline verification.
+        tampered = css_banner(source_bytes, compiled_body) + b'.tampered{}'
+        tampered_name = 'haru-css-' + digest(tampered)[:12] + '.css'
+        (self.repo/'plugin'/tampered_name).write_bytes(tampered)
+        assets['css'] = tampered_name
+        assets_path.write_text(json.dumps(assets))
+        with self.assertRaisesRegex(ValueError, 'CSS source'):
+            package(self.repo, self.out)
+        # Stale src/style.css after build fails offline verification.
+        assets['css'] = css_name
+        assets_path.write_text(json.dumps(assets))
+        source_path.write_bytes(source_bytes + b'\n/* changed after build */\n')
+        with self.assertRaisesRegex(ValueError, 'CSS source'):
+            package(self.repo, self.out)
 
     def test_symlink_missing_shader_and_existing_output_refused(self):
         target=self.repo/'plugin/shaders'/SHADERS[0];old=target.read_bytes();target.unlink()

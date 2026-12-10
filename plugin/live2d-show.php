@@ -3,7 +3,7 @@
 Plugin Name: WordPress Live2D Mascot
 Plugin URI: https://github.com/wzf2000/wordpress-live2d-mascot
 Description: 为 WordPress 提供看板娘互动；管理员自行导入有权使用的 Core 与模型，插件不附带这些资源。
-Version: 3.13.5
+Version: 3.14.0
 Author: wzf2000
 Author URI: https://github.com/wzf2000
 License: GPL-2.0-or-later
@@ -14,6 +14,7 @@ Domain Path: /languages
 Requires PHP: 8.2
 */
 if (!defined('ABSPATH')) exit;
+const L2D_MASCOT_VERSION = '3.14.0';
 require_once __DIR__ . '/includes/admin-import.php';
 function wzf_mascot_action_links($links) {
     if (current_user_can('manage_options')) {
@@ -206,7 +207,7 @@ function wzf_haru_output() {
     $catalog_url = wzf_mascot_catalog_write($data['uploads'], wzf_mascot_catalog_locale(), $data['catalog']);
     // This flag exposes only an optional local tool, never server data or authority.
     // Logged-in HTML must bypass shared page caches (WordPress's normal contract).
-    $config=['version'=>'3.13.5','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
+    $config=['version'=>'3.14.0','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
     if ($catalog_url !== null) {
         $config['catalogUrl'] = $catalog_url;
     } else {

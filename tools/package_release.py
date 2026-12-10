@@ -38,6 +38,9 @@ def plugin_version(repo, expected=None):
     frontend = re.findall(rb"\$config\s*=\s*\[\s*'version'\s*=>\s*'([^']+)'", raw)
     if len(frontend) != 1 or frontend[0] != matches[0]:
         raise ValueError('Frontend config.version must occur once and match the PHP plugin Version header')
+    const_ver = re.findall(rb"\bconst\s+L2D_MASCOT_VERSION\s*=\s*'([^']+)'\s*;", raw)
+    if len(const_ver) != 1 or const_ver[0] != matches[0]:
+        raise ValueError('L2D_MASCOT_VERSION constant must occur once and match the PHP plugin Version header')
     if not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError('Invalid plugin version')
     if expected is not None and (not re.fullmatch(VERSION_PATTERN, expected) or expected != version):
@@ -53,6 +56,10 @@ def digest(data):
 def loader_banner(source, body):
     # Offline source packages can detect a stale source or bundle without installing Node.
     return f'/* src/loader.js {digest(source)}; compiled JS {digest(body)} */\n'.encode('ascii')
+
+
+def css_banner(source, body):
+    return f'/* src/style.css {digest(source)}; compiled CSS {digest(body)} */\n'.encode('ascii')
 
 
 def encoded(value):
@@ -108,8 +115,12 @@ def collect(repo, expected_version=None, source_sha=None):
         first, newline, body = loader.partition(b'\n')
         if not body or first + newline != loader_banner(source_loader, body):
             raise ValueError('Loader source or compiled body mismatch')
-    if read(repo, 'src/style.css') != files[assets['css']]:
-        raise ValueError('CSS source mismatch')
+    source_css = read(repo, 'src/style.css')
+    css = files[assets['css']]
+    if css != source_css:
+        first, newline, body = css.partition(b'\n')
+        if not body or first + newline != css_banner(source_css, body):
+            raise ValueError('CSS source or compiled body mismatch')
     for name in SHADERS:
         files['shaders/' + name] = read(plugin, 'shaders/' + name)
     for source, dest in [('LICENSE','LICENSE'), ('COPYING','COPYING'),
