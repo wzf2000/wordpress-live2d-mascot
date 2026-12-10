@@ -96,6 +96,7 @@
 .wzf-mascot-admin .wzf-mascot-greetings {
   margin-top: 22px;
   padding: 0;
+  border: 0;
   min-width: 0;
 }
 .wzf-mascot-admin .wzf-mascot-checks {
@@ -333,3 +334,117 @@
 .wzf-mascot-recovery .wzf-mascot-recovery-confirm { margin-top:16px; padding:16px; border:1px solid var(--wzf-admin-border); border-radius:8px; }
 .wzf-mascot-recovery code { overflow-wrap:anywhere; }
 @media(max-width:782px){.wzf-mascot-recovery input:not([type='checkbox']){min-height:44px;}.wzf-mascot-recovery .button{min-height:44px;}}
+
+/* Character settings workbench: left form + sticky right live preview. */
+.wzf-mascot-admin .mascot-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 360px);
+  gap: 24px;
+  align-items: start;
+  margin-top: 16px;
+}
+.wzf-mascot-admin .mascot-editor-form { min-width: 0; }
+.wzf-mascot-admin .mascot-editor-preview {
+  box-sizing: border-box;
+  min-width: 0;
+  position: sticky;
+  top: 44px;
+  padding: 16px;
+  border: 1px solid var(--wzf-admin-border);
+  border-radius: 10px;
+  background: #f8faf8;
+}
+.wzf-mascot-admin .mascot-editor-preview h3 { margin: 0 0 10px; font-size: 15px; color: #263c34; }
+.wzf-mascot-admin .mascot-preview-placeholder[hidden],
+.wzf-mascot-admin .mascot-preview-stage[hidden] { display: none; }
+.wzf-mascot-admin .mascot-preview-status:empty { display: none; }
+.wzf-mascot-admin .mascot-preview-status {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--wzf-admin-accent);
+  border-radius: 4px;
+  background: #edf3ee;
+  color: #263c34;
+  font-size: 13px;
+}
+.wzf-mascot-admin .mascot-preview-frame {
+  display: block;
+  width: 100%;
+  height: 700px;
+  border: 1px solid var(--wzf-admin-border);
+  border-radius: 8px;
+  background: #fffefb;
+  margin-top: 10px;
+}
+.wzf-mascot-admin .mascot-greeting-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.wzf-mascot-admin .mascot-greeting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid #eef2ee;
+  min-width: 0;
+}
+.wzf-mascot-admin .mascot-greeting-row:last-child { border-bottom: 0; }
+.wzf-mascot-admin .mascot-greeting-row label { flex: 1 1 auto; min-width: 0; margin: 0; padding: 2px 0; }
+.wzf-mascot-admin .mascot-greeting-controls { display: inline-flex; gap: 4px; flex: 0 0 auto; }
+.wzf-mascot-admin .mascot-greeting-controls .button-small { min-height: 28px; min-width: 28px; padding: 0 8px; line-height: 26px; }
+.wzf-mascot-admin .mascot-advanced,
+.wzf-mascot-admin .mascot-labels {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--wzf-admin-border);
+}
+.wzf-mascot-admin .mascot-advanced > summary,
+.wzf-mascot-admin .mascot-labels > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #263c34;
+  padding: 4px 0;
+}
+.wzf-mascot-admin .mascot-labels h4 { margin: 14px 0 8px; font-size: 13px; color: #263c34; }
+.wzf-mascot-admin .mascot-label-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+.wzf-mascot-preview-root.mascot-preview-character { padding: 10px; }
+.wzf-mascot-preview-root .mascot-preview-meta { margin: 0 0 8px; font-size: 12px; color: #50575e; }
+.wzf-mascot-preview-root.mascot-preview-character .wzf-mascot-preview-controls { gap: 6px; margin: 8px 0; }
+.wzf-mascot-preview-root.mascot-preview-character .wzf-mascot-preview-controls .button,
+.wzf-mascot-preview-root.mascot-preview-character .wzf-mascot-preview-controls select { min-height: 34px; padding: 5px 9px; font-size: 13px; }
+.wzf-mascot-preview-root .mascot-preview-framing {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px dashed var(--wzf-admin-border);
+  border-radius: 8px;
+  background: #f8faf8;
+  margin: 8px 0;
+}
+.wzf-mascot-preview-root .mascot-preview-capture {
+  margin: 10px 0;
+  padding: 10px;
+  border: 1px solid var(--wzf-admin-border);
+  border-radius: 8px;
+  background: #f8faf8;
+  display: grid;
+  gap: 8px;
+}
+.wzf-mascot-preview-root .mascot-preview-capture label { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.45; }
+.wzf-mascot-preview-root .mascot-preview-capture .button { min-height: 38px; width: 100%; }
+@media (max-width: 960px) {
+  .wzf-mascot-admin .mascot-editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .wzf-mascot-admin .mascot-editor-preview { position: static; }
+  .wzf-mascot-admin .mascot-preview-frame { height: 700px; }
+}
+@media (max-width: 782px) {
+  .wzf-mascot-admin .mascot-label-grid { grid-template-columns: minmax(0, 1fr); }
+  .wzf-mascot-admin .mascot-greeting-controls .button-small { min-height: 40px; min-width: 40px; line-height: 38px; }
+}

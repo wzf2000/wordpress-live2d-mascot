@@ -257,24 +257,67 @@ function wzf_mascot_motion_select($key, $label, $motions, $value, $optional = fa
 function wzf_mascot_character_editor($config, $id) {
     $character = $config['characters'][$id];
     // Safe form defaults are local only; opening the editor never repairs options.
-    foreach (['name','credit','idle','welcome','size','offset'] as $key) if (isset($character[$key]) && !is_scalar($character[$key])) $character[$key] = '';
+    foreach (['name','credit','idle','welcome','size','offset','renderScale','renderX','renderY','termsAnchor'] as $key) if (isset($character[$key]) && !is_scalar($character[$key])) $character[$key] = '';
     if (!is_array($character['greetings'] ?? null)) $character['greetings'] = [];
+    $saved_motion_labels = is_array($character['motionLabels'] ?? null) ? $character['motionLabels'] : [];
+    $saved_expression_labels = is_array($character['expressionLabels'] ?? null) ? $character['expressionLabels'] : [];
     echo ('<section class="wzf-mascot-card" aria-labelledby="mascot-edit-title"><h2 id="mascot-edit-title">' . esc_html(sprintf(__('Character settings · %s', 'live2d-show'), $character['name'] ?? $id))) . ('</h2><p class="description">' . esc_html__('Edit display information and motion references; model files stay in place. Size is the browser layout default; the reader’s existing local size preference takes priority.', 'live2d-show') . '</p>');
-    try { $motions = wzf_mascot_character_motions($character); }
-    catch (Throwable $e) { echo '<div class="notice notice-error inline"><p>' . esc_html(wzf_mascot_error_message($e)) . (' ' . esc_html__('Check the installed resources before retrying.', 'live2d-show') . '</p></div></section>'); return; }
-    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+    try {
+        $raw_catalog = wzf_mascot_character_catalog($character);
+        $motions = wzf_mascot_character_motions($character);
+    } catch (Throwable $e) {
+        echo '<div class="notice notice-error inline"><p>' . esc_html(wzf_mascot_error_message($e)) . (' ' . esc_html__('Check the installed resources before retrying.', 'live2d-show') . '</p></div></section>');
+        return;
+    }
+    try { $expressions = wzf_mascot_character_expressions($character); } catch (Throwable $e) { $expressions = []; }
+    $saved_greetings = [];
+    foreach ($character['greetings'] as $gid) {
+        if (is_string($gid) && array_key_exists($gid, $motions) && !in_array($gid, $saved_greetings, true)) $saved_greetings[] = $gid;
+    }
+    $ordered_motions = [];
+    foreach ($saved_greetings as $gid) $ordered_motions[$gid] = $motions[$gid];
+    foreach ($motions as $mid=>$mlabel) if (!array_key_exists($mid, $ordered_motions)) $ordered_motions[$mid] = $mlabel;
+    $version = wzf_mascot_config_version($config);
+    echo '<div class="mascot-editor-layout"><form class="mascot-editor-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
     wp_nonce_field('wzf_mascot_settings');
-    echo '<input type="hidden" name="action" value="wzf_mascot_settings"><input type="hidden" name="character" value="' . esc_attr($id) . '"><input type="hidden" name="version" value="' . esc_attr(wzf_mascot_config_version($config)) . '"><div class="wzf-mascot-fields">';
+    echo '<input type="hidden" name="action" value="wzf_mascot_settings"><input type="hidden" name="character" value="' . esc_attr($id) . '"><input type="hidden" name="version" value="' . esc_attr($version) . '"><div class="wzf-mascot-fields">';
     foreach (['name'=>[__('Character name', 'live2d-show'), $character['name'] ?? '', 'text', 'required'], 'credit'=>[__('Credit / source', 'live2d-show'), $character['credit'] ?? '', 'text', ''], 'size'=>[__('Default size (pixels)', 'live2d-show'), $character['size'] ?? 180, 'number', 'min="140" max="260" step="10" required'], 'offset'=>[__('Vertical offset (%)', 'live2d-show'), $character['offset'] ?? 0, 'number', 'min="-100" max="100" step="any" required']] as $key=>$field) {
         echo '<div class="wzf-mascot-field"><label for="mascot-' . esc_attr($key) . '">' . esc_html($field[0]) . '</label><input id="mascot-' . esc_attr($key) . '" name="' . esc_attr($key) . '" type="' . $field[2] . '" value="' . esc_attr($field[1]) . '" ' . $field[3] . '></div>';
     }
     wzf_mascot_motion_select('idle', __('Idle motion (loop)', 'live2d-show'), $motions, $character['idle'] ?? '');
     wzf_mascot_motion_select('welcome', __('Welcome motion (first display)', 'live2d-show'), $motions, $character['welcome'] ?? null, true);
-    echo ('</div><fieldset class="wzf-mascot-greetings"><legend>' . esc_html__('Greeting motions', 'live2d-show') . '</legend><p class="description">' . esc_html__('The frontend greeting cycles through selected motions. Existing order is retained and new selections are appended. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules.', 'live2d-show') . '</p><div class="wzf-mascot-checks">');
-    foreach ($motions as $motion=>$label) echo '<label><input type="checkbox" name="greetings[]" value="' . esc_attr($motion) . '" ' . checked(in_array((string)$motion, $character['greetings'] ?? [], true), true, false) . '> ' . esc_html($label . ' · ' . $motion) . '</label>';
+    echo ('</div><fieldset class="wzf-mascot-greetings"><legend>' . esc_html__('Greeting motions', 'live2d-show') . '</legend><p class="description">' . esc_html__('The frontend greeting cycles through selected motions in the order listed below. Use Move up and Move down to adjust order. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules.', 'live2d-show') . '</p><div class="wzf-mascot-checks mascot-greeting-list">');
+    foreach ($ordered_motions as $motion=>$label) {
+        echo '<div class="mascot-greeting-row"><label><input type="checkbox" name="greetings[]" value="' . esc_attr($motion) . '" ' . checked(in_array((string)$motion, $saved_greetings, true), true, false) . '> ' . esc_html($label . ' · ' . $motion) . '</label><span class="mascot-greeting-controls"><button type="button" class="button button-small mascot-order-up" aria-label="' . esc_attr(sprintf(__('Move up %s', 'live2d-show'), $label)) . '">&#8593;</button><button type="button" class="button button-small mascot-order-down" aria-label="' . esc_attr(sprintf(__('Move down %s', 'live2d-show'), $label)) . '">&#8595;</button></span></div>';
+    }
     echo '</div></fieldset>';
+    echo '<details class="mascot-advanced"><summary>' . esc_html__('Advanced rendering and terms anchor', 'live2d-show') . '</summary><div class="wzf-mascot-fields">';
+    echo '<div class="wzf-mascot-field"><label for="mascot-render-scale">' . esc_html__('Render scale (0.25–4.0)', 'live2d-show') . '</label><input id="mascot-render-scale" name="render_scale" type="number" min="0.25" max="4" step="0.05" placeholder="1" value="' . esc_attr($character['renderScale'] ?? '') . '"></div>';
+    echo '<div class="wzf-mascot-field"><label for="mascot-render-x">' . esc_html__('Horizontal render offset (-2.0–2.0)', 'live2d-show') . '</label><input id="mascot-render-x" name="render_x" type="number" min="-2" max="2" step="0.05" placeholder="0" value="' . esc_attr($character['renderX'] ?? '') . '"></div>';
+    echo '<div class="wzf-mascot-field"><label for="mascot-render-y">' . esc_html__('Vertical render offset (-2.0–2.0)', 'live2d-show') . '</label><input id="mascot-render-y" name="render_y" type="number" min="-2" max="2" step="0.05" placeholder="0" value="' . esc_attr($character['renderY'] ?? '') . '"></div>';
+    echo '<div class="wzf-mascot-field"><label for="mascot-terms-anchor">' . esc_html__('Terms anchor (optional)', 'live2d-show') . '</label><input id="mascot-terms-anchor" name="terms_anchor" type="text" maxlength="200" value="' . esc_attr($character['termsAnchor'] ?? '') . '"></div>';
+    echo '</div><p><input type="hidden" name="webgl2_present" value="1"><label><input id="mascot-webgl2" type="checkbox" name="webgl2" value="1" ' . checked(($character['webgl2'] ?? false) === true, true, false) . '> ' . esc_html__('Prefer WebGL 2 renderer (falls back to WebGL 1 if unavailable)', 'live2d-show') . '</label></p></details>';
+    echo '<details class="mascot-labels"><summary>' . esc_html__('Custom motion and expression labels', 'live2d-show') . '</summary><p class="description">' . esc_html__('Optional display names shown in the visitor interaction menu and admin dropdowns. Leave blank to use the default catalog label.', 'live2d-show') . '</p><h4>' . esc_html__('Motion labels', 'live2d-show') . '</h4><div class="mascot-label-grid">';
+    foreach ($raw_catalog as $mid=>$row) {
+        $val = is_string($saved_motion_labels[$mid] ?? null) ? $saved_motion_labels[$mid] : '';
+        echo '<div class="wzf-mascot-field"><label for="mascot-ml-' . esc_attr($mid) . '"><code>' . esc_html($mid) . '</code></label><input id="mascot-ml-' . esc_attr($mid) . '" type="text" name="motion_labels[' . esc_attr($mid) . ']" maxlength="120" value="' . esc_attr($val) . '" placeholder="' . esc_attr($row['label']) . '"></div>';
+    }
+    echo '</div>';
+    if ($expressions) {
+        echo '<h4>' . esc_html__('Expression labels', 'live2d-show') . '</h4><div class="mascot-label-grid">';
+        foreach ($expressions as $eid=>$row) {
+            $val = is_string($saved_expression_labels[$eid] ?? null) ? $saved_expression_labels[$eid] : '';
+            echo '<div class="wzf-mascot-field"><label for="mascot-el-' . esc_attr($eid) . '"><code>' . esc_html($eid) . '</code></label><input id="mascot-el-' . esc_attr($eid) . '" type="text" name="expression_labels[' . esc_attr($eid) . ']" maxlength="120" value="' . esc_attr($val) . '" placeholder="' . esc_attr($row['label']) . '"></div>';
+        }
+        echo '</div>';
+    }
+    echo '</details>';
     submit_button(__('Save character settings', 'live2d-show'));
-    echo '</form></section>';
+    echo '</form>';
+    echo '<aside class="mascot-editor-preview" aria-label="' . esc_attr__('Live model preview', 'live2d-show') . '"><h3>' . esc_html__('Live model preview', 'live2d-show') . '</h3>';
+    echo '<div class="mascot-preview-placeholder"><p class="description">' . esc_html__('Nothing is loaded until you start. Adjust layout, rendering and motions on the left to inspect changes live, or capture a frame as the character thumbnail.', 'live2d-show') . '</p>';
+    echo '<button type="button" class="button button-primary mascot-live-preview-start" data-nonce="' . esc_attr(wp_create_nonce('wzf_mascot_interaction_preview')) . '" data-endpoint="' . esc_url(admin_url('admin-post.php')) . '" data-thumbnail-nonce="' . esc_attr(wp_create_nonce('wzf_mascot_thumbnail')) . '" data-thumbnail-endpoint="' . esc_url(admin_url('admin-post.php')) . '" data-character="' . esc_attr($id) . '" data-title="' . esc_attr__('Live model preview', 'live2d-show') . '" data-loading="' . esc_attr__('Preparing preview…', 'live2d-show') . '" data-rebuilding="' . esc_attr__('Rebuilding preview for renderer change…', 'live2d-show') . '" data-failed="' . esc_attr__('Preview could not load. Check the installed resources and try again.', 'live2d-show') . '" data-uploading="' . esc_attr__('Saving captured thumbnail…', 'live2d-show') . '" data-upload-failed="' . esc_attr__('Thumbnail upload failed.', 'live2d-show') . '" data-thumb-alt="' . esc_attr(sprintf(__('Thumbnail of %1$s', 'live2d-show'), $character['name'] ?? $id)) . '">' . esc_html__('Start live preview', 'live2d-show') . '</button></div>';
+    echo '<p class="mascot-preview-status" role="status" aria-live="polite"></p><div class="mascot-preview-stage" hidden></div></aside></div></section>';
 }
 function wzf_mascot_admin_page() {
     if (!current_user_can('manage_options')) return;
@@ -302,7 +345,7 @@ function wzf_mascot_admin_page() {
             $status = wzf_mascot_character_status($c);
             $status_label = is_string($status) ? (['active'=>__('Active', 'live2d-show'),'disabled'=>__('Disabled', 'live2d-show'),'trash'=>__('Trash', 'live2d-show')][$status] ?? __('Invalid status', 'live2d-show')) : __('Invalid status', 'live2d-show');
             echo '<tr><th scope="row">';
-            wzf_mascot_admin_thumbnail($c);
+            wzf_mascot_admin_thumbnail($c, $id);
             echo '<strong>' . esc_html($name) . '</strong> · ' . esc_html($status_label . ((!($health[(string)$id]['ok'] ?? false)) ? ' · ' . __('Isolated', 'live2d-show') : '')) . '<br><code>' . esc_html($id) . '</code></th><td>' . esc_html($credit) . '</td><td><a class="button" aria-label="' . esc_attr(sprintf(__('Edit character %s', 'live2d-show'), $name)) . '" href="' . esc_url(add_query_arg('character', $id, admin_url('options-general.php?page=wzf-mascot'))) . ('#mascot-edit-title">' . esc_html__('Edit', 'live2d-show') . '</a></td></tr>');
         }
         echo '</tbody></table></div>';

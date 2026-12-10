@@ -95,11 +95,12 @@ function wzf_mascot_thumbnail_post() {
     wp_safe_redirect(add_query_arg(['mascot_notice'=>rawurlencode($notice),'character'=>$id], admin_url('options-general.php?page=wzf-mascot')));
     exit;
 }
-function wzf_mascot_admin_thumbnail($character) {
+function wzf_mascot_admin_thumbnail($character, $id = null) {
     $url = wzf_mascot_thumbnail_url($character);
     $name = is_array($character) && is_string($character['name'] ?? null) ? $character['name'] : __('Character', 'live2d-show');
-    if ($url !== null) echo '<img class="wzf-mascot-admin-thumbnail" src="' . esc_url($url) . '" alt="' . esc_attr(sprintf(__('Thumbnail of %1$s', 'live2d-show'), $name)) . '" loading="lazy" width="64" height="64">';
-    else echo '<span class="wzf-mascot-admin-initials" aria-label="' . esc_attr(sprintf(__('%s has no thumbnail', 'live2d-show'), $name)) . '">' . esc_html(function_exists('mb_substr') ? mb_substr($name, 0, 2) : substr($name, 0, 1)) . '</span>';
+    $attr = $id !== null ? ' data-mascot-thumb-for="' . esc_attr((string)$id) . '"' : '';
+    if ($url !== null) echo '<img class="wzf-mascot-admin-thumbnail"' . $attr . ' src="' . esc_url($url) . '" alt="' . esc_attr(sprintf(__('Thumbnail of %1$s', 'live2d-show'), $name)) . '" loading="lazy" width="64" height="64">';
+    else echo '<span class="wzf-mascot-admin-initials"' . $attr . ' aria-label="' . esc_attr(sprintf(__('%s has no thumbnail', 'live2d-show'), $name)) . '">' . esc_html(function_exists('mb_substr') ? mb_substr($name, 0, 2) : substr($name, 0, 1)) . '</span>';
 }
 function wzf_mascot_thumbnail_fields($config, $id) {
     wp_nonce_field('wzf_mascot_thumbnail');
@@ -107,7 +108,7 @@ function wzf_mascot_thumbnail_fields($config, $id) {
 }
 function wzf_mascot_thumbnail_panel($config, $id) {
     echo ('<section class="wzf-mascot-card"><h2>' . esc_html__('Character thumbnail', 'live2d-show') . '</h2>');
-    wzf_mascot_admin_thumbnail($config['characters'][$id]);
+    wzf_mascot_admin_thumbnail($config['characters'][$id], $id);
     echo ('<p class="description">' . esc_html__('Used for candidate previews; no images are automatically generated or fetched. PNG/JPEG/WebP up to 4 MiB, dimensions up to 2048 (4M pixels). Decoded images are resized to a maximum edge of 512 and re-encoded as PNG, removing metadata and trailing content. Stored separately; model updates and rollbacks do not change it.', 'live2d-show') . '</p><form method="post" enctype="multipart/form-data" action="') . esc_url(admin_url('admin-post.php')) . '">';
     wzf_mascot_thumbnail_fields($config, $id);
     echo ('<input type="hidden" name="operation" value="upload"><div class="wzf-mascot-field"><label for="mascot-thumbnail">' . esc_html__('Choose an image', 'live2d-show') . '</label><input id="mascot-thumbnail" type="file" name="thumbnail" accept="image/png,image/jpeg,image/webp" required></div><p><label><input type="checkbox" name="rights" value="1" required> ' . esc_html__('I have the right to use this image on this site and have read its source license and terms.', 'live2d-show') . '</label></p>');
