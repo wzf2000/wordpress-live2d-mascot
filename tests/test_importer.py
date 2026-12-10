@@ -982,10 +982,12 @@ class ImporterTests(unittest.TestCase):
         unset($options[WZF_MASCOT_OPTION]['presentation']);
         mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
         $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
-        $locale='zh_CN'; $locale_stack=[]; $switches=[];
+        $locale='zh_CN'; $locale_stack=[]; $switches=[]; $l10n_unloaded=[]; $unload_calls=[];
         function determine_locale(){global $locale; return $locale;}
         function switch_to_locale($next){global $locale,$locale_stack,$switches; $locale_stack[]=$locale; $locale=$next; $switches[]=$next; return true;}
         function restore_previous_locale(){global $locale,$locale_stack; $locale=array_pop($locale_stack); return $locale;}
+        function unload_textdomain($domain, $reloadable = false){global $l10n_unloaded,$unload_calls; $unload_calls[]=[$domain,$reloadable]; if(!$reloadable)$l10n_unloaded[$domain]=true; return true;}
+        function load_plugin_textdomain($domain, ...$rest){return true;}
         function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
         function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
         function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
@@ -1000,13 +1002,15 @@ class ImporterTests(unittest.TestCase):
         $zh=array_values(array_map('basename',glob($u['path'].'/catalog-zh_CN-*.json')));
         $en=array_values(array_map('basename',glob($u['path'].'/catalog-en_US-*.json')));
         $index=$options[L2D_MASCOT_CATALOG_INDEX_OPTION] ?? [];
-        echo json_encode(['localeAfter'=>$locale,'switches'=>$switches,'zh'=>$zh,'en'=>$en,'staleGone'=>!is_file($stale_en),'indexLocales'=>array_keys($index)]);""")
+        echo json_encode(['localeAfter'=>$locale,'switches'=>$switches,'zh'=>$zh,'en'=>$en,'staleGone'=>!is_file($stale_en),'indexLocales'=>array_keys($index),'l10nUnloaded'=>$l10n_unloaded,'unloadCalls'=>$unload_calls]);""")
         self.assertEqual(report['localeAfter'], 'zh_CN')
         self.assertIn('en_US', report['switches'])
         self.assertEqual(len(report['zh']), 1)
         self.assertEqual(len(report['en']), 1)
         self.assertTrue(report['staleGone'])
         self.assertEqual(set(report['indexLocales']), {'zh_CN', 'en_US'})
+        self.assertEqual(report['l10nUnloaded'], [], 'unload_textdomain must pass reloadable=true so WP 6.7+ does not permanently disable live2d-show translations')
+        self.assertTrue(report['unloadCalls'] and all(c == ['live2d-show', True] for c in report['unloadCalls']))
 
     def test_frontend_catalog_index_hit_avoids_db_writes_and_fails_closed_on_disk_tamper(self):
         report=self.php(self.settings_setup()+"""
@@ -1376,6 +1380,32 @@ class ImporterTests(unittest.TestCase):
         self.assertTrue(report['okClear']['success'])
         self.assertIsNone(report['okClear']['data']['thumbnailUrl'])
         self.assertRegex(report['okClear']['data']['version'], r'^[0-9a-f]{64}$')
+
+    def test_character_editor_auto_opens_advanced_for_legacy_out_of_range_and_uses_step_any(self):
+        report = self.php(self.settings_setup() + """
+        function esc_html($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
+        function esc_attr($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
+        function esc_url($s){return htmlspecialchars((string)$s,ENT_QUOTES);}
+        function admin_url($p){return '/wp-admin/'.$p;}
+        function wp_nonce_field($a){echo '<input type="hidden" name="_wpnonce" value="stub">';}
+        function wp_create_nonce($a){return 'stub';}
+        function selected($a,$b,$e=true){return (string)$a===(string)$b?'selected="selected"':'';}
+        function checked($a,$b,$e=true){return (string)$a===(string)$b?'checked="checked"':'';}
+        function submit_button($t){echo '<button type="submit">'.esc_html($t).'</button>';}
+        ob_start();
+        wzf_mascot_character_editor($options[WZF_MASCOT_OPTION], 'legacy_character');
+        $normal_html = ob_get_clean();
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['renderScale'] = 5.0;
+        ob_start();
+        wzf_mascot_character_editor($options[WZF_MASCOT_OPTION], 'legacy_character');
+        $legacy_html = ob_get_clean();
+        echo json_encode(['ok'=>true,'normalOpen'=>str_contains($normal_html,'class="mascot-advanced" open'),'legacyOpen'=>str_contains($legacy_html,'class="mascot-advanced" open'),'scaleStepAny'=>str_contains($legacy_html,'name="render_scale" type="number" min="0.25" max="4" step="any"'),'xStepAny'=>str_contains($legacy_html,'name="render_x" type="number" min="-2" max="2" step="any"'),'yStepAny'=>str_contains($legacy_html,'name="render_y" type="number" min="-2" max="2" step="any"')]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertFalse(report['normalOpen'])
+        self.assertTrue(report['legacyOpen'])
+        self.assertTrue(report['scaleStepAny'])
+        self.assertTrue(report['xStepAny'])
+        self.assertTrue(report['yStepAny'])
 
 
 if __name__ == '__main__': unittest.main()

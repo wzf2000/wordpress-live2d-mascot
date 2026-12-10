@@ -246,3 +246,34 @@ export function uploadTexture(
     throw new ResourceError('texture-upload', "The character texture could not be displayed. Retry or choose another character.", 'texture');
   }
 }
+
+export async function loadIndexedTextures(
+  gl: WebGLRenderingContext,
+  root: string,
+  files: string[],
+  signal: AbortSignal,
+  callbacks: {
+    trace?: (kind: string, stage: string, ordinal?: number) => any;
+    onBind?: (index: number, texture: WebGLTexture) => void;
+    target?: (WebGLTexture | undefined)[];
+  } = {},
+): Promise<WebGLTexture[]> {
+  const textures: (WebGLTexture | undefined)[] = callbacks.target || new Array(files.length);
+  textures.length = files.length;
+  await Promise.all(
+    files.map(async (file, index) => {
+      const span = callbacks.trace?.('texture', 'download');
+      const blob = await textureResource(root + file, signal, span);
+      const img = await decodeImage(
+        blob,
+        signal,
+        callbacks.trace?.('texture', 'decode', span?.ordinal),
+      );
+      checkSignal(signal);
+      const t = uploadTexture(gl, img, signal);
+      textures[index] = t;
+      callbacks.onBind?.(index, t);
+    }),
+  );
+  return textures as WebGLTexture[];
+}

@@ -113,8 +113,11 @@
       if(target!==engine||!(blob instanceof Blob))throw Error('capture');
       parent.postMessage({type:'mascot-preview-snapshot',blob},parentOrigin);
       status.textContent=labels.captured;
-    }catch{if(target===engine)status.textContent=labels.captureFailed;}
-    finally{capturing=false;paint();}
+    }catch{
+      capturing=false;
+      if(target===engine)status.textContent=labels.captureFailed;
+      paint();
+    }
   };
   play.onclick=async()=>{
     if(isCharacter){await runMotion(select.value);return;}
@@ -151,7 +154,9 @@
     if(event.source!==parent)return;
     if(event.data?.type==='wzf-mascot-preview-stop'){end();return;}
     if(isCharacter&&event.origin===parentOrigin&&event.data?.type==='mascot-preview-snapshot-done'){
+      capturing=false;
       status.textContent=typeof event.data.notice==='string'&&event.data.notice?event.data.notice:labels.characterReady;
+      paint();
       return;
     }
     if(isCharacter&&event.origin===parentOrigin&&event.data?.type==='mascot-preview-update'&&event.data.options&&typeof event.data.options==='object'){

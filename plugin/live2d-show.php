@@ -349,7 +349,7 @@ function wzf_mascot_catalog_refresh($resources): ?string {
             if ($other_locale === $locale) continue;
             if (!switch_to_locale($other_locale)) continue;
             try {
-                if (function_exists('unload_textdomain')) unload_textdomain('live2d-show');
+                if (function_exists('unload_textdomain')) unload_textdomain('live2d-show', true);
                 if (function_exists('load_plugin_textdomain') && function_exists('wzf_mascot_load_textdomain')) wzf_mascot_load_textdomain();
                 $other_data = wzf_mascot_frontend_payload($resources);
                 if ($other_data !== null) {
@@ -360,7 +360,7 @@ function wzf_mascot_catalog_refresh($resources): ?string {
                 }
             } finally {
                 restore_previous_locale();
-                if (function_exists('unload_textdomain')) unload_textdomain('live2d-show');
+                if (function_exists('unload_textdomain')) unload_textdomain('live2d-show', true);
                 if (function_exists('load_plugin_textdomain') && function_exists('wzf_mascot_load_textdomain')) wzf_mascot_load_textdomain();
             }
         }

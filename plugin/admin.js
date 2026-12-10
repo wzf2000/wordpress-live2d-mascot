@@ -81,6 +81,9 @@
     inlinePreview.sequence++;
     clearTimeout(inlinePreview.timer);inlinePreview.timer=null;
     inlinePreview.request?.abort();inlinePreview.request=null;
+    clearTimeout(inlinePreview.uploadTimer);inlinePreview.uploadTimer=null;
+    inlinePreview.uploadController?.abort();inlinePreview.uploadController=null;
+    inlinePreview.uploading=false;
     inlinePreview.frame?.contentWindow?.postMessage({type:'wzf-mascot-preview-stop'},location.origin);
     inlinePreview.stage.replaceChildren();inlinePreview.stage.hidden=true;
     inlinePreview.placeholder.hidden=false;inlinePreview.frame=null;
@@ -126,7 +129,7 @@
     const status=aside.querySelector('.mascot-preview-status');
     const stage=aside.querySelector('.mascot-preview-stage');
     if(!form||!startBtn||!placeholder||!status||!stage)return;
-    const state={aside,form,startBtn,placeholder,status,stage,frame:null,request:null,timer:null,sequence:0};
+    const state={aside,form,startBtn,placeholder,status,stage,frame:null,request:null,timer:null,sequence:0,uploading:false,uploadController:null,uploadTimer:null};
     inlinePreview=state;
     const launch=async(loadingText)=>{
       closePreview();
@@ -174,9 +177,9 @@
       if(!liveFields.has(name))return;
       const draft=collectCharacterDraft(form);
       const options={size:draft.size,offset:draft.offset,idle:draft.idle,welcome:draft.welcome||null,greetings:draft.greetings};
-      options.renderScale=draft.renderScale===''?undefined:draft.renderScale;
-      options.renderX=draft.renderX===''?undefined:draft.renderX;
-      options.renderY=draft.renderY===''?undefined:draft.renderY;
+      options.renderScale=draft.renderScale===''?1:draft.renderScale;
+      options.renderX=draft.renderX===''?0:draft.renderX;
+      options.renderY=draft.renderY===''?0:draft.renderY;
       state.frame.contentWindow?.postMessage({type:'mascot-preview-update',options},location.origin);
     };
     form.addEventListener('input',syncOrRebuild);
@@ -209,8 +212,15 @@
     if(!inlinePreview?.frame||event.source!==inlinePreview.frame.contentWindow||event.origin!==location.origin)return;
     if(event.data?.type==='wzf-mascot-preview-close'){stopInlinePreview();inlinePreview.startBtn.focus();return;}
     if(event.data?.type==='mascot-preview-snapshot'&&event.data.blob instanceof Blob){
+      if(inlinePreview.uploading)return;
       const {form,startBtn,status}=inlinePreview;
+      const frame=inlinePreview.frame;
+      const controller=new AbortController();
+      inlinePreview.uploading=true;
+      inlinePreview.uploadController=controller;
+      inlinePreview.uploadTimer=setTimeout(()=>controller.abort(),15000);
       status.textContent=startBtn.dataset.uploading||'';
+      let doneNotice='';
       try{
         const fd=new FormData();
         fd.append('action','wzf_mascot_thumbnail');
@@ -221,18 +231,23 @@
         fd.append('rights','1');
         fd.append('response','json');
         fd.append('thumbnail',event.data.blob,'snapshot.png');
-        const response=await fetch(startBtn.dataset.thumbnailEndpoint,{method:'POST',credentials:'same-origin',body:fd});
+        const response=await fetch(startBtn.dataset.thumbnailEndpoint,{method:'POST',credentials:'same-origin',signal:controller.signal,body:fd});
         const payload=await response.json().catch(()=>null);
         if(!response.ok||!payload?.success||!payload?.data?.version){
           throw Error(typeof payload?.data?.message==='string'?payload.data.message:(startBtn.dataset.uploadFailed||''));
         }
         syncLiveVersion(payload.data.version);
         updateCharacterThumbnails(startBtn.dataset.character||form.elements.namedItem('character').value,payload.data.thumbnailUrl,startBtn.dataset.thumbAlt);
-        status.textContent=payload.data.notice||'';
-        inlinePreview.frame?.contentWindow?.postMessage({type:'mascot-preview-snapshot-done',notice:payload.data.notice||''},location.origin);
+        doneNotice=payload.data.notice||'';
+        status.textContent=doneNotice;
       }catch(error){
-        status.textContent=error.message||startBtn.dataset.uploadFailed||'';
-        inlinePreview.frame?.contentWindow?.postMessage({type:'mascot-preview-snapshot-done',notice:error.message||startBtn.dataset.uploadFailed||''},location.origin);
+        doneNotice=error.name==='AbortError'?(startBtn.dataset.uploadFailed||''):(error.message||startBtn.dataset.uploadFailed||'');
+        status.textContent=doneNotice;
+      }finally{
+        clearTimeout(inlinePreview.uploadTimer);inlinePreview.uploadTimer=null;
+        inlinePreview.uploadController=null;
+        inlinePreview.uploading=false;
+        if(inlinePreview.frame===frame)frame?.contentWindow?.postMessage({type:'mascot-preview-snapshot-done',notice:doneNotice},location.origin);
       }
     }
   });

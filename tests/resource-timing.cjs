@@ -1,6 +1,6 @@
 // No SDK/model needed: exercise the actual bounded resource implementation.
 const assert=require('node:assert/strict');
-const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture}=require(process.argv[2]);
+const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture,loadIndexedTextures}=require(process.argv[2]);
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 let checks=0;
@@ -105,6 +105,33 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
     assert.equal(npotGl2.calls.aniso,null);
     assert(npotGl2.calls.errors<=2);checks++;
   } finally { global.WebGL2RenderingContext=prevWebGL2; }
+  // Out-of-order concurrent multi-texture loads must preserve model texture index order.
+  assert.equal(typeof loadIndexedTextures,'function');
+  {
+    const first=deferred(), second=deferred();
+    const bound=new Map();
+    let seq=0;
+    const orderGl={...gl,createTexture:()=>({id:++seq}),deleteTexture:()=>{},bindTexture:()=>{},pixelStorei:()=>{},texImage2D:()=>{},texParameteri:()=>{},texParameterf:()=>{},generateMipmap:()=>{},getExtension:()=>null,getParameter:()=>4096,getError:()=>0,isContextLost:()=>false};
+    global.fetch=(url)=>String(url).endsWith('a.png')?first.promise:second.promise;
+    const prevBitmap=global.createImageBitmap;
+    global.createImageBitmap=async()=>({width:64,height:64,close(){}});
+    try {
+      const pending=loadIndexedTextures(orderGl,'/root/',['a.png','b.png'],signal,{
+        onBind:(index,tex)=>{bound.set(index,tex);},
+      });
+      // Resolve index 1 (b.png) BEFORE index 0 (a.png).
+      second.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([1])])});
+      await flush();
+      first.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([2])])});
+      const textures=await pending;
+      assert.equal(textures.length,2);
+      assert.equal(textures[0],bound.get(0));
+      assert.equal(textures[1],bound.get(1));
+      assert.equal(textures[0].id,2,'textures[0] must stay at model index 0 even when index 1 finishes first');
+      assert.equal(textures[1].id,1,'textures[1] must stay at model index 1 even when index 1 finishes first');
+    } finally { global.createImageBitmap=prevBitmap; }
+    checks++;
+  }
   console.log(JSON.stringify({complete:true,checks,resourceOnly:true,realRenderingTested:false}));
  }finally{Object.assign(global,original);}
 })().catch(error=>{console.error(error);process.exitCode=1;});

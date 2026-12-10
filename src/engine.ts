@@ -15,9 +15,7 @@ import {
   bytes,
   resource,
   jsonResource,
-  decodeImage,
-  textureResource,
-  uploadTexture,
+  loadIndexedTextures,
   bounded,
   cancelled,
   checkSignal,
@@ -78,28 +76,34 @@ class Mascot extends CubismUserModel {
   private eyeBlinkParamIds = new Set<string>();
   private motionHasEyeBlink = new Map<string, boolean>();
   private motionLookup = new Map<string, { group: string; index: number }>();
-  setTransform(renderScale?: number, renderX?: number, renderY?: number) {
+  setTransform(renderScale?: number | null, renderX?: number | null, renderY?: number | null) {
     if (this.disposed) return;
     const scale =
-      typeof renderScale === 'number' && Number.isFinite(renderScale) && renderScale > 0
-        ? renderScale
-        : typeof this.options.renderScale === 'number' &&
-            Number.isFinite(this.options.renderScale) &&
-            this.options.renderScale > 0
-          ? this.options.renderScale
-          : 1;
+      renderScale === null
+        ? 1
+        : typeof renderScale === 'number' && Number.isFinite(renderScale) && renderScale > 0
+          ? renderScale
+          : typeof this.options.renderScale === 'number' &&
+              Number.isFinite(this.options.renderScale) &&
+              this.options.renderScale > 0
+            ? this.options.renderScale
+            : 1;
     const x =
-      typeof renderX === 'number' && Number.isFinite(renderX)
-        ? renderX
-        : typeof this.options.renderX === 'number' && Number.isFinite(this.options.renderX)
-          ? this.options.renderX
-          : 0;
+      renderX === null
+        ? 0
+        : typeof renderX === 'number' && Number.isFinite(renderX)
+          ? renderX
+          : typeof this.options.renderX === 'number' && Number.isFinite(this.options.renderX)
+            ? this.options.renderX
+            : 0;
     const y =
-      typeof renderY === 'number' && Number.isFinite(renderY)
-        ? renderY
-        : typeof this.options.renderY === 'number' && Number.isFinite(this.options.renderY)
-          ? this.options.renderY
-          : 0;
+      renderY === null
+        ? 0
+        : typeof renderY === 'number' && Number.isFinite(renderY)
+          ? renderY
+          : typeof this.options.renderY === 'number' && Number.isFinite(this.options.renderY)
+            ? this.options.renderY
+            : 0;
     this.options.renderScale = scale;
     this.options.renderX = x;
     this.options.renderY = y;
@@ -126,7 +130,9 @@ class Mascot extends CubismUserModel {
       const rebuilt = this.getRenderer();
       rebuilt.startUp(this.gl);
       rebuilt.setIsPremultipliedAlpha(true);
-      this.textures.forEach((texture, index) => rebuilt.bindTexture(index, texture));
+      this.textures.forEach((texture, index) => {
+        if (texture) rebuilt.bindTexture(index, texture);
+      });
     }
   }
   capabilities() {
@@ -279,17 +285,11 @@ class Mascot extends CubismUserModel {
     renderer.startUp(this.gl);
     renderer.setIsPremultipliedAlpha(true);
     this.phase('texture');
-    await Promise.all(
-      json.FileReferences.Textures.map(async (file: string, index: number) => {
-        const span = this.trace('texture', 'download');
-        const blob = await textureResource(this.root + file, signal, span);
-        const img = await decodeImage(blob, signal, this.trace('texture', 'decode', span?.ordinal));
-        checkSignal(signal);
-        const t = uploadTexture(this.gl, img, signal);
-        this.textures.push(t);
-        renderer.bindTexture(index, t);
-      }),
-    );
+    await loadIndexedTextures(this.gl, this.root, json.FileReferences.Textures, signal, {
+      trace: (kind, stage, ordinal) => this.trace(kind, stage, ordinal),
+      onBind: (index, t) => renderer.bindTexture(index, t),
+      target: this.textures,
+    });
     this.phase('shader');
     let shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
     const shaderReady =
@@ -647,7 +647,7 @@ class Mascot extends CubismUserModel {
     this.expressions.clear();
     const lost = this.gl.isContextLost();
     if (!lost) {
-      for (const t of this.textures) this.gl.deleteTexture(t);
+      for (const t of this.textures) if (t) this.gl.deleteTexture(t);
     }
     this.textures = [];
     if (lost || this.shaderInFlight) {

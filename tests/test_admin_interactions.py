@@ -80,8 +80,10 @@ class AdminInteractionTests(unittest.TestCase):
         $plan=wzf_mascot_preview_plan($config,'legacy_character',$version,$draft);
         $bad_scale=false;
         try{wzf_mascot_preview_plan($config,'legacy_character',$version,json_encode(['character'=>['renderScale'=>9.0]]));}catch(Throwable $e){$bad_scale=true;}
+        $legacy_cfg=$config;$legacy_cfg['characters']['legacy_character']['renderScale']=5.0;$legacy_ver=wzf_mascot_config_version($legacy_cfg);
+        $legacy_plan=wzf_mascot_preview_plan($legacy_cfg,'legacy_character',$legacy_ver,json_encode(['character'=>['renderScale'=>5.0]]));
         $interaction_plan=wzf_mascot_preview_plan($config,'legacy_character',$version,json_encode(['dialogue'=>['click'=>['enabled'=>true,'cooldown'=>30,'lines'=>['Hi']]]]));
-        echo json_encode(['same'=>$before===$options,'plan'=>$plan,'badScale'=>$bad_scale,'interMode'=>$interaction_plan['mode'],'interAuto'=>$interaction_plan['autoStart'],'interCap'=>$interaction_plan['options']['captureAllowed']??false]);''')
+        echo json_encode(['same'=>$before===$options,'plan'=>$plan,'badScale'=>$bad_scale,'legacyScale'=>$legacy_plan['options']['renderScale']??null,'interMode'=>$interaction_plan['mode'],'interAuto'=>$interaction_plan['autoStart'],'interCap'=>$interaction_plan['options']['captureAllowed']??false]);''')
         self.assertTrue(result['same'])
         self.assertEqual(result['plan']['mode'],'character')
         self.assertTrue(result['plan']['autoStart'])
@@ -90,6 +92,7 @@ class AdminInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(result['plan']['options']['renderScale'],1.25)
         self.assertEqual(len(result['plan']['motions']),2)
         self.assertTrue(result['badScale'])
+        self.assertAlmostEqual(result['legacyScale'],5.0)
         self.assertEqual(result['interMode'],'interaction')
         self.assertFalse(result['interAuto'])
         self.assertFalse(result['interCap'])

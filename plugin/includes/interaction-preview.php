@@ -20,7 +20,9 @@ function l2d_mascot_preview_character_patch($character, $fields) {
         if ($v === '' || $v === null) { unset($character[$key]); continue; }
         if ((!is_string($v) && !is_int($v) && !is_float($v)) || !is_numeric($v)) throw new RuntimeException(__('Render transform values must be valid numbers.', 'live2d-show'));
         $n = (float)$v;
-        if (!is_finite($n) || $n < $range[0] || $n > $range[1]) throw new RuntimeException(__('Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0.', 'live2d-show'));
+        $saved = array_key_exists($key, $character) && is_numeric($character[$key]) ? (float)$character[$key] : null;
+        $unchanged_legacy = $saved !== null && is_finite($n) && abs($n - $saved) < 1e-9 && ($key !== 'renderScale' || $n > 0);
+        if (!is_finite($n) || (!$unchanged_legacy && ($n < $range[0] || $n > $range[1]))) throw new RuntimeException(__('Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0.', 'live2d-show'));
         $character[$key] = $n;
     }
     if (array_key_exists('webgl2', $fields)) {
