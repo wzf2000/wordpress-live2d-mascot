@@ -870,6 +870,16 @@ echo 'released';
         assert c['name'] == 'Updated synthetic' and c['renderScale'] == 1.1 and c['root'] == old['root'] and c['termsAnchor'] == old['termsAnchor'] and updated['retainedMarker'] == original['retainedMarker']
         stale.update(name='Stale', credit='Synthetic', size='180', offset='0', idle='motion-1', welcome='')
         post(stale); assert state()['config'] == updated; record('real settings save preserves unexposed fields and rejects stale version')
+        # Render fields, custom labels, explicit greetings ordering, and catalog grace retention.
+        ext_data = form('wzf_mascot_settings')
+        ext_data.update(name='Updated synthetic', credit='Synthetic credit', size='200', offset='6.5', idle='motion-1', welcome='01_extra', render_scale='1.25', render_x='-0.2', render_y='0.15', webgl2='1', terms_anchor='owner', **{'motion_labels[01_extra]': 'HTTP Custom Greet', 'greetings[]': ['01_extra', 'motion-1']})
+        post(ext_data); ext_cfg = state()['config']; ext_c = ext_cfg['characters']['legacy_character']
+        assert ext_c['renderScale'] == 1.25 and ext_c['renderX'] == -0.2 and ext_c['renderY'] == 0.15 and ext_c['webgl2'] is True
+        assert ext_c['greetings'] == ['01_extra', 'motion-1'] and ext_c['motionLabels'] == {'01_extra': 'HTTP Custom Greet'}
+        assert front()['characters']['legacy_character']['motionLabels'] == {'01_extra': 'HTTP Custom Greet'}
+        assert len(list((site / 'wp-content/uploads/wzf-mascot').glob('catalog-*.json'))) >= 2
+        wp('option', 'update', 'wzf_mascot_resources_v1', json.dumps(updated), '--format=json')
+        record('real render/label/greetings-order settings save, frontend label export and catalog grace retention')
         data = form('wzf_mascot_manage', 'replace'); data.update(rights='1'); post(data, {'resource': (z.name, z.read_bytes())})
         assert state()['config'] == updated  # extra welcome cannot be mapped; explicit reset required
         data['reset_motions'] = '1'; post(data, {'resource': (z.name, z.read_bytes())})
@@ -897,6 +907,11 @@ echo 'released';
         assert 'thumbnail' in thumbnail_state, 'Synthetic thumbnail upload failed'
         thumb = thumbnail_state['thumbnail']; thumb_file = site / 'wp-content/uploads/wzf-mascot' / thumb
         assert 'thumbnail-' in front()['characters']['legacy_character']['thumbnail'] and b'fixture-trailer' not in thumb_file.read_bytes()
+        json_thumb_form = form('wzf_mascot_thumbnail', 'upload'); json_thumb_form.update(rights='1', response='json')
+        code, json_thumb_body = post(json_thumb_form, {'thumbnail': ('snapshot.png', PNG)})
+        json_thumb = json.loads(json_thumb_body)
+        assert code == 200 and json_thumb.get('success') is True and json_thumb['data']['version'] == state()['version'] and 'thumbnail-' in json_thumb['data']['thumbnailUrl']
+        thumb = state()['config']['characters']['legacy_character']['thumbnail']; thumb_file = site / 'wp-content/uploads/wzf-mascot' / thumb
         post(form('wzf_mascot_thumbnail', 'clear')); assert 'thumbnail' not in state()['config']['characters']['legacy_character'] and thumb_file.exists()
         data = form('wzf_mascot_mobile'); data.update(mobile_enabled='1', pause_input='1'); post(data)
         assert front()['mobileEnabled'] is True and front()['mobilePauseOnInput'] is True
@@ -987,8 +1002,8 @@ echo 'released';
             assert state() == before
         wp('option', 'update', 'WPLANG', ''); wp('user', 'meta', 'delete', uid, 'locale')
         record('real WordPress en_US/zh_CN admin/profile/frontend gettext retains resource data and placeholders')
-        if len(checks) != 36:
-            raise RuntimeError(f'Expected 36 completed integration groups, got {len(checks)}')
+        if len(checks) != 37:
+            raise RuntimeError(f'Expected 37 completed integration groups, got {len(checks)}')
         completed = True
     except BaseException as error:
         failure = {'type': type(error).__name__, 'request': last_request}
