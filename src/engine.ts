@@ -16,6 +16,7 @@ import {
   resource,
   jsonResource,
   loadIndexedTextures,
+  allShaderProgramsReady,
   bounded,
   cancelled,
   checkSignal,
@@ -293,8 +294,7 @@ class Mascot extends CubismUserModel {
     this.phase('shader');
     let shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
     const shaderReady =
-      shader._isShaderLoaded &&
-      !!shader._shaderSets[0]?.shaderProgram &&
+      allShaderProgramsReady(shader) &&
       (shader as any)._shaderPath === this.shaderRoot &&
       !this.gl.isContextLost();
     if (shaderReady) {
@@ -367,7 +367,7 @@ class Mascot extends CubismUserModel {
           }
         }, signal, undefined, this.trace('shader', 'runtime-wait'));
         checkSignal(signal);
-        if (!shader._shaderSets[0]?.shaderProgram)
+        if (!allShaderProgramsReady(shader))
           throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
         this.shaderInFlight = false;
       } catch (error) {

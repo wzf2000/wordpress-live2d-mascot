@@ -484,12 +484,17 @@ const { chromium } = require(process.env.MASCOT_PLAYWRIGHT || 'playwright');
     // Speech bubble close button dismisses immediately without polluting bubble textContent.
     {
       const p=await context.newPage();const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));
-      await p.goto(fixture.origin+'/?dialogue=1');await ready(p);
+      await p.goto(fixture.origin+'/?dialogue=1&mobile=1');await ready(p);
       await bubble(p).waitFor({state:'visible'});
       assert.equal(await bubble(p).textContent(),'alpha <literal> welcome');
       const closeBtn=p.locator('.mascot-bubble-close');
       await closeBtn.waitFor({state:'visible'});
       assert.equal(await closeBtn.textContent(),'');
+      assert.equal(await closeBtn.evaluate(el=>getComputedStyle(el).position),'sticky');
+      await p.setViewportSize({width:390,height:844});
+      await p.evaluate(()=>window.dispatchEvent(new Event('resize')));
+      const mobileCloseBox=await closeBtn.boundingBox();
+      assert(mobileCloseBox && mobileCloseBox.width>=44 && mobileCloseBox.height>=44,JSON.stringify(mobileCloseBox));
       await closeBtn.click();
       await bubble(p).waitFor({state:'hidden'});
       assert.equal(await bubble(p).textContent(),'');

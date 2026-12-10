@@ -277,3 +277,13 @@ export async function loadIndexedTextures(
   );
   return textures as WebGLTexture[];
 }
+
+export function allShaderProgramsReady(shader: any): boolean {
+  const sets = shader?._shaderSets;
+  return (
+    !!shader?._isShaderLoaded &&
+    Array.isArray(sets) &&
+    sets.length > 0 &&
+    sets.every((entry: any) => !!entry?.shaderProgram)
+  );
+}

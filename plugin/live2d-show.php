@@ -154,6 +154,9 @@ function wzf_mascot_catalog_write(array $uploads, string $locale, array $payload
     clearstatcache(true, $target);
     $stat = @lstat($target);
     if ($stat !== false && ($stat['mode'] & 0170000) === 0100000 && $stat['nlink'] === 1 && $stat['size'] === strlen($raw) && is_readable($target)) {
+        @touch($target);
+        clearstatcache(true, $target);
+        wzf_mascot_catalog_prune($dir, $locale, $filename, false);
         return $url_base . $filename;
     }
     if (!is_writable($dir)) return null;

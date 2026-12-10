@@ -1407,5 +1407,60 @@ class ImporterTests(unittest.TestCase):
         self.assertTrue(report['xStepAny'])
         self.assertTrue(report['yStepAny'])
 
+    def test_catalog_revert_cache_hit_refreshes_mtime_and_preserves_grace(self):
+        report = self.php(self.settings_setup() + """
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        mkdir($u['path'].'/core-test');file_put_contents($u['path'].'/core-test/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core-test/core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        $locale='zh_CN';
+        function determine_locale(){global $locale; return $locale;}
+        function is_admin(){return false;}function admin_url($p){return 'https://example.invalid/wp-admin/'.$p;}function is_user_logged_in(){return false;}
+        function plugins_url(...$args){return 'https://example.invalid/wp-content/plugins/live2d-show';}
+        function esc_url($s){return htmlspecialchars($s,ENT_QUOTES);}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $save = function($name) use (&$options) {
+            $task = wzf_mascot_task_begin('settings');
+            $cfg = $options[WZF_MASCOT_OPTION];
+            $cfg['characters']['legacy_character']['name'] = $name;
+            $url = wzf_mascot_resources_update($cfg) ? ($options[L2D_MASCOT_CATALOG_INDEX_OPTION]['zh_CN']['filename'] ?? null) : null;
+            wzf_mascot_task_end($task);
+            return $url;
+        };
+        $file_a = $save('State A');
+        $file_b = $save('State B');
+        // Backdate A to almost expired (1000s ago) and B to expired (1200s ago), then revert back to A.
+        touch($u['path'].'/'.$file_a, time() - 1000);
+        touch($u['path'].'/'.$file_b, time() - 1200);
+        $reverted = $save('State A');
+        clearstatcache(true, $u['path'].'/'.$file_a);
+        $mtime_a_after_revert = filemtime($u['path'].'/'.$file_a);
+        $b_exists_after_revert = is_file($u['path'].'/'.$file_b);
+        $file_c = $save('State C');
+        $a_exists_after_c = is_file($u['path'].'/'.$file_a);
+        echo json_encode(['ok'=>true,'sameFile'=>$file_a===$reverted,'mtimeFresh'=>(time() - $mtime_a_after_revert) < 10,'bPruned'=>!$b_exists_after_revert,'aRetainedAfterC'=>$a_exists_after_c]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertTrue(report['sameFile'])
+        self.assertTrue(report['mtimeFresh'])
+        self.assertTrue(report['bPruned'])
+        self.assertTrue(report['aRetainedAfterC'])
+
+    def test_empty_expression_name_falls_back_to_filename_stem(self):
+        def make_exps(files):
+            files['Model.model3.json']['FileReferences']['Expressions'] = [
+                {'Name': '', 'File': 'exp/happy_blush.exp3.json'},
+                {'Name': '', 'File': 'exp/01.exp3.json'},
+                {'Name': 'Wink', 'File': 'exp/wink.exp3.json'},
+            ]
+            files['exp/happy_blush.exp3.json'] = {'Type': 'Live2D Expression', 'Parameters': []}
+            files['exp/01.exp3.json'] = {'Type': 'Live2D Expression', 'Parameters': []}
+            files['exp/wink.exp3.json'] = {'Type': 'Live2D Expression', 'Parameters': []}
+
+        zpath = self.fixture(make_exps)
+        report = self.php('$r = wzf_mascot_model_zip(' + json.dumps(str(zpath)) + '); echo json_encode(["ok"=>true,"catalog"=>json_decode($r["files"]["catalog.json"], true)]);')
+        self.assertTrue(report['ok'], report)
+        labels = [e['label'] for e in report['catalog']['expressions']]
+        self.assertEqual(labels, ['Happy Blush', 'Expression 2', 'Wink'])
+
 
 if __name__ == '__main__': unittest.main()

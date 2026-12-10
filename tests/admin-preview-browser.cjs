@@ -59,7 +59,11 @@ const fixtureOptions={handle(req,res,url,send){
  await child().evaluate(()=>document.querySelector('canvas').dispatchEvent(new Event('mascoterror')));assert.equal(await frame.locator('canvas').isHidden(),true);await frame.getByRole('button',{name:'Start preview',exact:true}).click();await child().waitForFunction(()=>document.querySelector('[role="status"]').textContent==='Choose a draft rule or preset to try.');checks++;
  await frame.getByRole('button',{name:'End preview',exact:true}).click();assert.equal(await frame.locator('.wzf-mascot-preview-initial').isVisible(),true);await child().evaluate(()=>{window.__mascotFixture.holdCreate=true;});await frame.getByRole('button',{name:'Start preview',exact:true}).click();await child().waitForFunction(()=>window.__mascotFixture.pendingCreates.length===1);
  await frame.getByRole('button',{name:'End preview',exact:true}).click();const oldCount=await child().evaluate(()=>window.__mascotFixture.events.filter(e=>e.type==='destroy').length);await child().evaluate(()=>window.__mascotFixture.pendingCreates.shift()());await child().waitForFunction(n=>window.__mascotFixture.events.filter(e=>e.type==='destroy').length>n,oldCount);assert.equal(await frame.locator('canvas').isHidden(),true);checks++;
- await frame.getByRole('button',{name:'Start preview',exact:true}).focus();await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});assert.equal(await dirty(),true);checks++;
+ await frame.getByRole('button',{name:'Start preview',exact:true}).focus();
+ // Spoofed cross-origin close message must be ignored by modal preview handler.
+ await page.evaluate(()=>{const f=document.querySelector('dialog iframe');window.dispatchEvent(new MessageEvent('message',{origin:'https://evil.invalid',source:f.contentWindow,data:{type:'wzf-mascot-preview-close'}}));});
+ assert.equal(await page.locator('dialog').count(),1,'Cross-origin preview close message must be ignored');
+ await page.keyboard.press('Escape');await page.locator('dialog').waitFor({state:'detached'});assert.equal(await dirty(),true);checks++;
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Try unsaved changes',exact:true}).first().click();await frame.getByRole('button',{name:'Start preview',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  const mobileParentScroll=await page.evaluate(()=>scrollY);await frame.getByRole('button',{name:'Start preview',exact:true}).click();await child().waitForFunction(()=>document.querySelector('[role="status"]').textContent==='Choose a draft rule or preset to try.');await visibleCanvas();assert.equal(await page.evaluate(()=>scrollY),mobileParentScroll);
  if(out)await page.screenshot({path:path.join(out,'preview-mobile.png')});await page.getByRole('button',{name:'Close preview',exact:true}).click();checks++;
@@ -93,8 +97,19 @@ const fixtureOptions={handle(req,res,url,send){
  await wbPage.locator('#mascot-render-x').fill('');
  await wbPage.locator('#mascot-render-y').fill('');
  await wbChild().waitForFunction(()=>{const list=window.__mascotFixture.events.filter(e=>e.type==='transform');const last=list[list.length-1];return last&&last.renderScale===1&&last.renderX===0&&last.renderY===0;});
- // Toggling webgl2 automatically rebuilds preview iframe with webgl2: true.
+ // Updating size up to 240 scales preview framing beyond old 200px cap.
+ await wbPage.locator('#mascot-size').fill('240');
+ await wbChild().waitForFunction(()=>document.querySelector('canvas').style.width==='240px');
+ await wbPage.locator('#mascot-size').fill('180');
+ await wbChild().waitForFunction(()=>document.querySelector('canvas').style.width==='180px');
+ // Toggling webgl2 when rebuild POST fails clears the stopped iframe and restores the start placeholder.
+ await wbPage.route('**/preview-post',route=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({success:false,data:{message:'Simulated rebuild failure'}})}),{times:1});
  await wbPage.locator('#mascot-webgl2').check();
+ await wbPage.locator('.mascot-preview-status').filter({hasText:'Simulated rebuild failure'}).waitFor();
+ assert.equal(await wbPage.locator('.mascot-preview-frame').count(),0,'Failed rebuild must remove stale iframe');
+ assert.equal(await wbPage.locator('.mascot-preview-placeholder').isVisible(),true,'Failed rebuild must restore start placeholder');
+ // Clicking Start live preview recovers cleanly with webgl2: true.
+ await wbPage.getByRole('button',{name:'Start live preview',exact:true}).click();
  await wbPage.waitForFunction(()=>{const f=document.querySelector('.mascot-preview-frame');return f&&f.contentWindow&&f.contentWindow.__mascotFixture?.events?.some(e=>e.type==='create-start'&&e.webgl2===true);});
  await wbChild().waitForFunction(()=>document.querySelector('[role="status"]').textContent==='Live preview ready. Adjust layout or rendering on the left.');
  // Reorder greetings[] via Move Up changes DOM order and marks form dirty.

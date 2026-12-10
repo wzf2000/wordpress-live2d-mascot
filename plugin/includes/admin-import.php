@@ -52,6 +52,16 @@ function wzf_mascot_list($value, $label) {
     if (!is_array($value) || !array_is_list($value)) throw new RuntimeException(sprintf(__('%s must be an array.', 'live2d-show'), $label));
     return $value;
 }
+function l2d_mascot_filename_label($file, $suffix_regex) {
+    if (!is_string($file)) return null;
+    $base = basename($file);
+    $stem = preg_replace($suffix_regex, '', $base);
+    $stem = trim(preg_replace('/\s+/', ' ', preg_replace('/[_\-]+/', ' ', (string)$stem)));
+    if ($stem !== '' && strlen($stem) <= 120 && strip_tags($stem) === $stem && !preg_match('/[\x00-\x1f\x7f]/', $stem) && !preg_match('/\A[0-9\s]+\z/', $stem)) {
+        return preg_replace_callback('/\b[a-z]/', function($m) { return strtoupper($m[0]); }, $stem);
+    }
+    return null;
+}
 function l2d_mascot_motion_label($group, $item, $ordinal) {
     $fallback = (trim((string)$group) !== '' ? (string)$group : 'Motion') . ' ' . (int)$ordinal;
     if (is_array($item) && is_string($item['Name'] ?? null)) {
@@ -60,15 +70,7 @@ function l2d_mascot_motion_label($group, $item, $ordinal) {
             return $name;
         }
     }
-    if (is_array($item) && is_string($item['File'] ?? null)) {
-        $base = basename($item['File']);
-        $stem = preg_replace('/\.motion3\.json\z/i', '', $base);
-        $stem = trim(preg_replace('/\s+/', ' ', preg_replace('/[_\-]+/', ' ', (string)$stem)));
-        if ($stem !== '' && strlen($stem) <= 120 && strip_tags($stem) === $stem && !preg_match('/[\x00-\x1f\x7f]/', $stem) && !preg_match('/\A[0-9\s]+\z/', $stem)) {
-            return preg_replace_callback('/\b[a-z]/', function($m) { return strtoupper($m[0]); }, $stem);
-        }
-    }
-    return $fallback;
+    return l2d_mascot_filename_label($item['File'] ?? null, '/\.motion3\.json\z/i') ?? $fallback;
 }
 function wzf_mascot_model_zip($path) {
     if (!class_exists('ZipArchive')) throw new RuntimeException(__('The server requires PHP ZipArchive.', 'live2d-show'));
@@ -148,7 +150,10 @@ function wzf_mascot_model_zip($path) {
         foreach (wzf_mascot_list($refs['Expressions'] ?? [], 'Expressions') as $item) {
             if (!is_array($item) || !is_string($item['Name'] ?? null) || strlen($item['Name']) > 200) throw new RuntimeException(__('Expression is invalid.', 'live2d-show'));
             $take($item['File'] ?? null, '.exp3.json');
-            $expressions[] = ['id'=>'expression-' . (count($expressions) + 1),'file'=>$item['File'],'label'=>$item['Name']];
+            $ordinal = count($expressions) + 1;
+            $raw_name = trim($item['Name']);
+            $exp_label = $raw_name !== '' ? $raw_name : (l2d_mascot_filename_label($item['File'] ?? null, '/\.exp3\.json\z/i') ?? ('Expression ' . $ordinal));
+            $expressions[] = ['id'=>'expression-' . $ordinal,'file'=>$item['File'],'label'=>$exp_label];
         }
         $selected['catalog.json'] = json_encode(['motions'=>$motions,'expressions'=>$expressions], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         return ['files'=>$selected, 'file'=>basename($model_name), 'idle'=>$idle, 'largeTextures'=>$large_textures];

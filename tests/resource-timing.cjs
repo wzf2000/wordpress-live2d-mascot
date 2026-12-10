@@ -1,6 +1,6 @@
 // No SDK/model needed: exercise the actual bounded resource implementation.
 const assert=require('node:assert/strict');
-const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture,loadIndexedTextures}=require(process.argv[2]);
+const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture,loadIndexedTextures,allShaderProgramsReady}=require(process.argv[2]);
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 let checks=0;
@@ -132,6 +132,13 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
     } finally { global.createImageBitmap=prevBitmap; }
     checks++;
   }
+  // Shader validation must verify every populated shader set, not just _shaderSets[0].
+  assert.equal(typeof allShaderProgramsReady,'function');
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[{shaderProgram:{}},{shaderProgram:{}}]}),true);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[{shaderProgram:{}},{shaderProgram:0}]}),false);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[]}),false);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:false,_shaderSets:[{shaderProgram:{}}]}),false);
+  checks++;
   console.log(JSON.stringify({complete:true,checks,resourceOnly:true,realRenderingTested:false}));
  }finally{Object.assign(global,original);}
 })().catch(error=>{console.error(error);process.exitCode=1;});

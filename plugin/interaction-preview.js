@@ -50,11 +50,12 @@
   const pick=(key,values)=>{if(!values?.length)return '';const index=rotations.get(key)||0;rotations.set(key,index+1);return values[index%values.length];};
   const applyFraming=()=>{
     if(!isCharacter)return;
-    const size=Number(config.options.size)||180;
+    const size=Math.max(140,Math.min(260,Number(config.options.size)||180));
     const offset=Number(config.options.offset)||0;
-    const width=Math.max(140,Math.min(200,Math.round(size)));
-    canvas.style.width=width+'px';
-    canvas.style.height=Math.round(width*1.5)+'px';
+    canvas.style.width=Math.round(size)+'px';
+    canvas.style.maxWidth='100%';
+    canvas.style.height='auto';
+    canvas.style.aspectRatio='2 / 3';
     const shift=Math.max(-32,Math.min(32,-offset*0.32));
     canvas.style.transform=shift?`translateY(${shift.toFixed(1)}px)`:'';
   };
