@@ -1080,5 +1080,158 @@ class ImporterTests(unittest.TestCase):
         self.assertTrue(report['hasI18n'])
         self.assertEqual(report['catalogFiles'], [])
 
+    def test_uppercase_suffixes_and_empty_sound_import_and_diagnose(self):
+        def make_upper(files):
+            files.clear()
+            files['Hero.MODEL3.JSON'] = {
+                'Version': 3,
+                'FileReferences': {
+                    'Moc': 'Hero.MOC3',
+                    'Textures': ['TEXTURES/A.PNG'],
+                    'DisplayInfo': 'Hero.CDI3.JSON',
+                    'Motions': {
+                        'Idle': [
+                            {'File': 'MOTIONS/IDLE.MOTION3.JSON', 'Sound': ''},
+                            {'File': 'MOTIONS/WAVE.MOTION3.JSON', 'Sound': None},
+                        ]
+                    },
+                    'Expressions': [
+                        {'Name': 'Smile', 'File': 'EXPRESSIONS/SMILE.EXP3.JSON'}
+                    ],
+                },
+            }
+            files['Hero.MOC3'] = b'MOC3synthetic'
+            files['TEXTURES/A.PNG'] = PNG
+            files['Hero.CDI3.JSON'] = {
+                'Version': 3,
+                'Parameters': [{'Id': 'ParamAngleX', 'Name': 'Angle X'}, {'Id': 'ParamAngleY', 'Name': 'Angle Y'}],
+                'Parts': [{'Id': 'PartHead', 'Name': 'Head'}, {'Id': 'PartBody', 'Name': 'Body'}, {'Id': 'PartArm', 'Name': 'Arm'}],
+            }
+            files['MOTIONS/IDLE.MOTION3.JSON'] = {'Version': 3}
+            files['MOTIONS/WAVE.MOTION3.JSON'] = {'Version': 3}
+            files['EXPRESSIONS/SMILE.EXP3.JSON'] = {'Type': 'Live2D Expression', 'Parameters': []}
+
+        upper_zip = self.fixture(make_upper)
+
+        def non_empty_sound(files):
+            files['Model.model3.json']['FileReferences']['Motions']['Idle'][0]['Sound'] = 'voice.wav'
+
+        bad_sound_zip = self.fixture(non_empty_sound)
+        report = self.php("""
+        $u = wzf_mascot_uploads(true);
+        $options[WZF_MASCOT_OPTION] = ['characters' => []];
+        $res = wzf_mascot_save_resource('model', """ + json.dumps(str(upper_zip)) + """, ['id'=>'upper','name'=>'Upper Hero','credit'=>'Test']);
+        $cfg = get_option(WZF_MASCOT_OPTION);
+        $c = $cfg['characters']['upper'];
+        wzf_mascot_character_display_check('upper', $c, $u);
+        $catalog = wzf_mascot_character_catalog($c);
+        $runtime = wzf_mascot_character_runtime_files($c);
+        $diag = wzf_mascot_diagnose_resources($cfg);
+        $sound_err = '';
+        try { wzf_mascot_model_zip(""" + json.dumps(str(bad_sound_zip)) + """); } catch (Throwable $e) { $sound_err = $e->getMessage(); }
+        echo json_encode(['ok'=>true,'file'=>$c['file'],'motionCount'=>count($catalog),'runtimeCount'=>count($runtime),'diagChar'=>$diag['characters'][0],'soundErr'=>$sound_err,'res'=>$res]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['file'], 'Hero.MODEL3.JSON')
+        self.assertEqual(report['motionCount'], 2)
+        self.assertGreaterEqual(report['runtimeCount'], 6)
+        self.assertTrue(report['diagChar']['checks']['runtime']['ok'])
+        self.assertTrue(report['diagChar']['checks']['catalog']['ok'])
+        self.assertEqual(report['diagChar'].get('cdiInfo'), {'parameters': 2, 'parts': 3})
+        self.assertIn('Sound', report['soundErr'])
+
+    def test_readable_motion_label_extraction(self):
+        def make_labels(files):
+            files['Model.model3.json']['FileReferences']['Motions'] = {
+                'Idle': [
+                    {'File': 'motions/01.motion3.json'},
+                    {'Name': 'Wave Hello', 'File': 'motions/m02.motion3.json'},
+                ],
+                'TapBody': [
+                    {'File': 'motions/tap_body_01.motion3.json'},
+                ],
+            }
+            files['motions/01.motion3.json'] = {'Version': 3}
+            files['motions/m02.motion3.json'] = {'Version': 3}
+            files['motions/tap_body_01.motion3.json'] = {'Version': 3}
+
+        zpath = self.fixture(make_labels)
+        report = self.php('$r = wzf_mascot_model_zip(' + json.dumps(str(zpath)) + '); echo json_encode(["ok"=>true,"catalog"=>json_decode($r["files"]["catalog.json"], true)]);')
+        self.assertTrue(report['ok'], report)
+        labels = [m['label'] for m in report['catalog']['motions']]
+        self.assertEqual(labels, ['Idle 1', 'Wave Hello', 'Tap Body 01'])
+
+    def test_large_texture_over_4096_warns_in_import_replace_and_diagnostics(self):
+        big_png_path = json.loads(self.thumbnail_fixture(4097, 64))
+        big_png = Path(big_png_path).read_bytes()
+        too_big_path = json.loads(self.thumbnail_fixture(8193, 16))
+        too_big_png = Path(too_big_path).read_bytes()
+
+        def with_big(files):
+            files['textures/a.png'] = big_png
+
+        def with_too_big(files):
+            files['textures/a.png'] = too_big_png
+
+        big_zip = self.fixture(with_big)
+        too_big_zip = self.fixture(with_too_big)
+        report = self.php(self.settings_setup() + """
+        $parsed = wzf_mascot_model_zip(""" + json.dumps(str(big_zip)) + """);
+        $save_res = wzf_mascot_save_resource('model', """ + json.dumps(str(big_zip)) + """, ['id'=>'bigtex','name'=>'Big Tex','credit'=>'Test']);
+        $cfg = get_option(WZF_MASCOT_OPTION);
+        $diag = wzf_mascot_diagnose_resources($cfg);
+        $replace_res = wzf_mascot_replace_resource(""" + json.dumps(str(big_zip)) + """, 'bigtex', wzf_mascot_config_version($cfg));
+        $too_big_err = '';
+        try { wzf_mascot_model_zip(""" + json.dumps(str(too_big_zip)) + """); } catch (Throwable $e) { $too_big_err = $e->getMessage(); }
+        $diag_big = null;
+        foreach ($diag['characters'] as $row) if ($row['id'] === 'bigtex') $diag_big = $row;
+        echo json_encode(['ok'=>true,'parsedLarge'=>$parsed['largeTextures'] ?? null,'saveLarge'=>$save_res['largeTextures'] ?? null,'replaceLarge'=>$replace_res['largeTextures'] ?? null,'diagLarge'=>$diag_big['largeTextures'] ?? null,'tooBigErr'=>$too_big_err]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['parsedLarge'], ['textures/a.png'])
+        self.assertEqual(report['saveLarge'], ['textures/a.png'])
+        self.assertEqual(report['replaceLarge'], ['textures/a.png'])
+        self.assertEqual(report['diagLarge'], ['textures/a.png'])
+        self.assertNotEqual(report['tooBigErr'], '')
+
+    def test_replace_remaps_custom_labels_by_path_and_rollback_restores_them(self):
+        def make_repl(files):
+            files['Model.model3.json']['FileReferences']['Motions'] = {
+                'Tap': [{'File': 'motion/greet.motion3.json'}],
+                'Idle': [{'File': 'motion/idle.motion3.json'}],
+            }
+            files['Model.model3.json']['FileReferences']['Expressions'] = [
+                {'Name': 'Smile', 'File': 'exp/smile.exp3.json'},
+            ]
+            files['motion/greet.motion3.json'] = {'Version': 3}
+            files['exp/smile.exp3.json'] = {'Type': 'Live2D Expression', 'Parameters': []}
+
+        repl = self.fixture(make_repl)
+        report = self.php(self.settings_setup() + """
+        $dir = $u['path'] . '/' . rtrim($options[WZF_MASCOT_OPTION]['characters']['legacy_character']['root'], '/');
+        mkdir($dir . '/exp', 0755, true);
+        file_put_contents($dir . '/exp/smile.exp3.json', '{"Type":"Live2D Expression","Parameters":[]}');
+        file_put_contents($dir . '/exp/old.exp3.json', '{"Type":"Live2D Expression","Parameters":[]}');
+        $cat = json_decode(file_get_contents($dir . '/catalog.json'), true);
+        $cat['expressions'] = [
+            ['id' => 'e_old', 'file' => 'exp/old.exp3.json', 'label' => 'Old'],
+            ['id' => 'e_smile', 'file' => 'exp/smile.exp3.json', 'label' => 'Smile'],
+        ];
+        file_put_contents($dir . '/catalog.json', json_encode($cat));
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['motionLabels'] = ['01' => 'My Greet', 'custom_idle' => 'My Idle', 'stale_m' => 'Drop Me'];
+        $options[WZF_MASCOT_OPTION]['characters']['legacy_character']['expressionLabels'] = ['e_old' => 'Drop Exp', 'e_smile' => 'My Smile'];
+        wzf_mascot_replace_resource(""" + json.dumps(str(repl)) + """, 'legacy_character', wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION)));
+        $after_replace = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        wzf_mascot_manage_character('legacy_character', wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION)), 'rollback');
+        $after_rollback = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        wzf_mascot_manage_character('legacy_character', wzf_mascot_config_version(get_option(WZF_MASCOT_OPTION)), 'rollback');
+        $after_reroll = get_option(WZF_MASCOT_OPTION)['characters']['legacy_character'];
+        echo json_encode(['ok'=>true,'replacedM'=>$after_replace['motionLabels'] ?? null,'replacedE'=>$after_replace['expressionLabels'] ?? null,'rolledM'=>$after_rollback['motionLabels'] ?? null,'rolledE'=>$after_rollback['expressionLabels'] ?? null,'rerollM'=>$after_reroll['motionLabels'] ?? null,'rerollE'=>$after_reroll['expressionLabels'] ?? null]);""")
+        self.assertTrue(report['ok'], report)
+        self.assertEqual(report['replacedM'], {'motion-1': 'My Greet', 'motion-2': 'My Idle'})
+        self.assertEqual(report['replacedE'], {'expression-1': 'My Smile'})
+        self.assertEqual(report['rolledM'], {'01': 'My Greet', 'custom_idle': 'My Idle', 'stale_m': 'Drop Me'})
+        self.assertEqual(report['rolledE'], {'e_old': 'Drop Exp', 'e_smile': 'My Smile'})
+        self.assertEqual(report['rerollM'], {'motion-1': 'My Greet', 'motion-2': 'My Idle'})
+        self.assertEqual(report['rerollE'], {'expression-1': 'My Smile'})
+
 
 if __name__ == '__main__': unittest.main()

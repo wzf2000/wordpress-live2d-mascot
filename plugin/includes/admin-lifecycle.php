@@ -45,6 +45,10 @@ function wzf_mascot_manage_character($id, $version, $operation) {
             } else { unset($rollback['presets'], $rollback['presetWarnings']); }
             if (array_key_exists('motions', $previous['dialogue']['idle'] ?? [])) $rollback['dialogue']['idle']['motions'] = wzf_mascot_chatter_motions($previous['dialogue']['idle']['motions'], wzf_mascot_character_catalog($rollback));
             else unset($rollback['dialogue']['idle']['motions']);
+            foreach (['motionLabels', 'expressionLabels'] as $label_key) {
+                if (array_key_exists($label_key, $previous) && is_array($previous[$label_key])) $rollback[$label_key] = $previous[$label_key];
+                else unset($rollback[$label_key]);
+            }
             $rollback['captureAllowed'] = false;
             $rollback['hitBindings'] = wzf_mascot_hit_bindings($previous['hitBindings'] ?? [], wzf_mascot_character_hit_names($rollback), $rollback['presets'] ?? []);
             $rollback['hitWarnings'] = is_array($previous['hitBindings'] ?? null) ? max(0,count($previous['hitBindings'])-count($rollback['hitBindings'])) : 0;
@@ -79,19 +83,40 @@ function wzf_mascot_remap_motions($character, $old, $new, $default_idle, $reset)
     if ($missing && !$reset) throw new RuntimeException(sprintf(__('The new model cannot preserve %s motions by file path. Configuration is unchanged. Review and select “Allow incompatible motion reset” before uploading again.', 'live2d-show'), implode(', ', array_unique($missing))));
     return ['idle'=>$idle ?? $default_idle,'welcome'=>$welcome,'greetings'=>$greetings];
 }
+function l2d_mascot_remap_labels($labels, $old_entries, $new_entries) {
+    if (!is_array($labels) || !$labels) return [];
+    $by_file = [];
+    foreach ($new_entries as $entry) {
+        if (is_array($entry) && is_string($entry['file'] ?? null) && is_string($entry['id'] ?? null) && !isset($by_file[$entry['file']])) {
+            $by_file[$entry['file']] = $entry['id'];
+        }
+    }
+    $remapped = [];
+    foreach ($labels as $old_id => $text) {
+        if (!is_string($old_id) || !is_string($text) || trim($text) === '') continue;
+        $old_file = $old_entries[$old_id]['file'] ?? null;
+        if (is_string($old_file) && isset($by_file[$old_file])) {
+            $remapped[$by_file[$old_file]] = $text;
+        }
+    }
+    return $remapped;
+}
 function wzf_mascot_replace_resource($file, $id, $version, $reset = false) {
     if (!current_user_can('manage_options')) throw new RuntimeException(__('Administrator permission is required.', 'live2d-show'));
     if (!is_file($file) || is_link($file) || !is_bool($reset)) throw new RuntimeException(__('The uploaded file or update request is invalid.', 'live2d-show'));
     $model = wzf_mascot_model_zip($file);
-    wzf_mascot_locked_character($id, $version, function($config, $token) use ($id, $model, $reset) {
+    return wzf_mascot_locked_character($id, $version, function($config, $token) use ($id, $model, $reset) {
         $c = $config['characters'][$id];
         if (!in_array(wzf_mascot_character_status($c), ['active','disabled'], true)) throw new RuntimeException(__('Restore the character to a valid status before updating resources.', 'live2d-show'));
         if (isset($config['history']) && !is_array($config['history'])) throw new RuntimeException(__('Character history configuration is invalid.', 'live2d-show'));
         $old = wzf_mascot_character_catalog($c);
+        try { $old_expressions = wzf_mascot_character_expressions($c); } catch (Throwable $e) { $old_expressions = []; }
         $new_catalog = wzf_mascot_json($model['files']['catalog.json']);
         $new = $new_catalog['motions'];
         $mapped = wzf_mascot_remap_motions($c, $old, $new, $model['idle'], $reset);
         $mapped = array_replace($mapped, wzf_mascot_remap_presets($c, $old, $new_catalog));
+        $remapped_motion_labels = l2d_mascot_remap_labels($c['motionLabels'] ?? [], $old, $new);
+        $remapped_expression_labels = l2d_mascot_remap_labels($c['expressionLabels'] ?? [], $old_expressions, $new_catalog['expressions'] ?? []);
         $mapped['captureAllowed'] = false;
         $mapped['hitBindings'] = wzf_mascot_hit_bindings($c['hitBindings'] ?? [], wzf_mascot_hit_names(wzf_mascot_json($model['files'][$model['file']])), $mapped['presets']);
         $mapped['hitWarnings'] = is_array($c['hitBindings'] ?? null) ? max(0,count($c['hitBindings'])-count($mapped['hitBindings'])) : 0;
@@ -110,9 +135,15 @@ function wzf_mascot_replace_resource($file, $id, $version, $reset = false) {
             if (!rename($stage, $final)) throw new RuntimeException(__('Resource commit failed.', 'live2d-show'));
             $stage = null;
             $config['history'][$id] = $c;
-            $config['characters'][$id] = array_replace($c, $mapped, ['root'=>$dirname . '/', 'file'=>$model['file']]);
+            $updated = array_replace($c, $mapped, ['root'=>$dirname . '/', 'file'=>$model['file']]);
+            if ($remapped_motion_labels) $updated['motionLabels'] = $remapped_motion_labels;
+            else unset($updated['motionLabels']);
+            if ($remapped_expression_labels) $updated['expressionLabels'] = $remapped_expression_labels;
+            else unset($updated['expressionLabels']);
+            $config['characters'][$id] = $updated;
             if (!wzf_mascot_resources_update($config)) throw new RuntimeException(__('Cannot save the character resource update.', 'live2d-show'));
             $saved = true;
+            return ['largeTextures' => $model['largeTextures'] ?? []];
         } finally {
             if ($owned && !$saved) wzf_mascot_cleanup($stage ?? $final);
         }
@@ -129,8 +160,9 @@ function wzf_mascot_manage_post() {
             if (($_POST['rights'] ?? '') !== '1') throw new RuntimeException(__('Confirm your right to use the uploaded resources.', 'live2d-show'));
             $upload = wzf_mascot_resource_upload();
             if (isset($_POST['reset_motions']) && $_POST['reset_motions'] !== '1') throw new RuntimeException(__('Update confirmation is invalid.', 'live2d-show'));
-            wzf_mascot_replace_resource($upload['tmp_name'], $id, $version, ($_POST['reset_motions'] ?? '') === '1');
+            $result = wzf_mascot_replace_resource($upload['tmp_name'], $id, $version, ($_POST['reset_motions'] ?? '') === '1');
             $notice = __('Character resources updated. The previous version is available for rollback.', 'live2d-show');
+            if (!empty($result['largeTextures'])) $notice .= ' ' . sprintf(__('Warning: %1$s texture(s) exceed 4096px (%2$s), which may fail on older or mobile WebGL GPUs.', 'live2d-show'), number_format_i18n(count($result['largeTextures'])), implode(', ', $result['largeTextures']));
         } else {
             wzf_mascot_manage_character($id, $version, $operation);
             $notice = __('Character management changes saved.', 'live2d-show');

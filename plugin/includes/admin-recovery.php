@@ -74,7 +74,7 @@ function wzf_mascot_recovery_model($name, $tree) {
         if (!$image || $image[2] !== IMAGETYPE_PNG) throw wzf_mascot_recovery_error();
         return;
     }
-    $models = array_values(array_filter(array_keys($files), function($path) { return str_ends_with($path, '.model3.json'); }));
+    $models = array_values(array_filter(array_keys($files), function($path) { return str_ends_with(strtolower($path), '.model3.json'); }));
     if (count($models) !== 1 || strpos($models[0], '/') !== false) throw wzf_mascot_recovery_error();
     $character = ['root'=>$name . '/', 'file'=>$models[0]];
     $model = wzf_mascot_json(file_get_contents($base . '/' . $models[0]));
@@ -88,7 +88,7 @@ function wzf_mascot_recovery_model($name, $tree) {
     foreach ($files as $path=>$row) {
         for ($dir = dirname($path); $dir !== '.'; $dir = dirname($dir)) $dirs[$dir] = true;
         if (in_array($path, ['index.html','.htaccess','web.config'], true) && file_get_contents($base . '/' . $path) !== file_get_contents(wzf_mascot_uploads()['path'] . '/' . $path)) throw wzf_mascot_recovery_error();
-        if (str_ends_with($path, '.json')) wzf_mascot_json(file_get_contents($base . '/' . $path));
+        if (str_ends_with(strtolower($path), '.json')) wzf_mascot_json(file_get_contents($base . '/' . $path));
     }
     foreach ($tree['entries'] as $path=>$row) if ($row['directory'] && !isset($dirs[$path])) throw wzf_mascot_recovery_error();
 }
