@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from tools.package_release import loader_banner
+from tools.package_release import css_banner, loader_banner
 
 ROOT = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -19,7 +19,7 @@ if subprocess.check_output([args.esbuild, '--version'], text=True).strip() != '0
     raise SystemExit('esbuild must be exactly 0.25.12')
 args.out.mkdir(parents=True, exist_ok=True)
 subprocess.run([args.esbuild, str(ROOT / 'src/engine.ts'), '--bundle', '--format=iife',
-                '--target=es2020', '--legal-comments=inline',
+                '--target=es2020', '--minify', '--legal-comments=inline',
                 '--outfile=' + str(args.out / 'engine.js')], cwd=ROOT, check=True)
 assets = json.loads((ROOT / 'plugin/haru-assets.json').read_text())
 for key, path in [('engine', args.out / 'engine.js'), ('loader', ROOT / 'src/loader.js'),
@@ -30,6 +30,11 @@ for key, path in [('engine', args.out / 'engine.js'), ('loader', ROOT / 'src/loa
                                '--minify-whitespace', '--charset=utf8', '--legal-comments=inline'],
                               input=data, stdout=subprocess.PIPE, check=True).stdout
         data = loader_banner(data, body) + body
+    elif key == 'css':
+        body = subprocess.run([args.esbuild, '--loader=css', '--minify', '--charset=utf8',
+                               '--legal-comments=inline'],
+                              input=data, stdout=subprocess.PIPE, check=True).stdout
+        data = css_banner(data, body) + body
     name = 'haru-' + key + '-' + hashlib.sha256(data).hexdigest()[:12] + path.suffix
     (args.out / name).write_bytes(data)
     assets[key] = name

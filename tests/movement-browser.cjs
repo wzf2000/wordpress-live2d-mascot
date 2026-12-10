@@ -139,6 +139,7 @@ const {chromium}=require(process.env.MASCOT_PLAYWRIGHT||'playwright');
   if(out)await page.screenshot({path:path.join(out,'dialogue-landscape-scroll.png')});
   await page.setViewportSize({width:390,height:390});await page.waitForTimeout(80);await page.clock.runFor(50);
   await page.locator('.wzf-haru-bubble').focus();await page.keyboard.press('End');await page.clock.runFor(100);
+  await page.waitForFunction(()=>{const el=document.querySelector('.wzf-haru-bubble');return !!el&&Math.abs(el.scrollTop-(el.scrollHeight-el.clientHeight))<=1;});
   const priorScroll=await page.locator('.wzf-haru-bubble').evaluate(el=>el.scrollTop);assert(priorScroll>0);
   await page.getByRole('button',{name:'Interact',exact:true}).click();
   const afterMove=await page.locator('.wzf-haru-bubble').evaluate(el=>({scroll:el.scrollTop,max:el.scrollHeight-el.clientHeight}));

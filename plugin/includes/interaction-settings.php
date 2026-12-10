@@ -257,7 +257,7 @@ function wzf_mascot_character_expressions($character) {
         $id = wzf_mascot_plain_text($item['id'] ?? null, 200, true);
         $file = wzf_mascot_installed_reference($item['file'] ?? null);
         $path = wzf_mascot_no_links($root . '/' . $file);
-        if (isset($result[$id]) || !str_ends_with($file, '.exp3.json') || !is_file($path) || !is_readable($path) || filesize($path) > 8 * 1024 * 1024) throw new RuntimeException(__('Expression catalog is invalid.', 'live2d-show'));
+        if (isset($result[$id]) || !str_ends_with(strtolower($file), '.exp3.json') || !is_file($path) || !is_readable($path) || filesize($path) > 8 * 1024 * 1024) throw new RuntimeException(__('Expression catalog is invalid.', 'live2d-show'));
         $result[$id] = ['file'=>$file, 'label'=>is_string($item['label'] ?? null) ? $item['label'] : $id];
     }
     return $result;

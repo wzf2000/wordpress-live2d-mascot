@@ -102,11 +102,13 @@ class PipelineTests(unittest.TestCase):
             original.replace(b'Version: 3.5.0', b'Version: 3.6.0'),
             original.replace(b"'version'=>'3.5.0'", b"'version'=>'3.6.0'"),
             original.replace(b"'version'=>'3.5.0'", b"'release'=>'3.5.0'"),
+            original.replace(b"const L2D_MASCOT_VERSION = '3.5.0';", b"const L2D_MASCOT_VERSION = '3.6.0';"),
+            original.replace(b"const L2D_MASCOT_VERSION = '3.5.0';", b""),
             original+b"\n$config=['version'=>'3.5.0'];\n",
         ]:
-            with self.subTest(raw=raw[-50:]):
+            with self.subTest(raw=raw[-60:]):
                 path.write_bytes(raw)
-                with self.assertRaisesRegex(ValueError, 'Frontend config.version'):
+                with self.assertRaisesRegex(ValueError, 'version|L2D_MASCOT_VERSION'):
                     package(self.repo,self.out)
                 self.assertFalse(self.out.exists())
         path.write_bytes(original.replace(b'3.5.0',b'3.13.2-rc.1'))

@@ -77,6 +77,12 @@ msgstr "让今天从一份平静开始吧。"
 msgid "A configured reference is invalid, missing, inaccessible or exceeds the report limit; classification is unknown."
 msgstr "配置引用无效、缺失、无法访问或超出报告限制；引用分类未知。"
 
+msgid "A custom expression label references an unknown expression."
+msgstr "自定义表情名称引用了未知表情。"
+
+msgid "A custom motion label references an unknown motion."
+msgstr "自定义动作名称引用了未知动作。"
+
 msgid "A different angle may reveal something new."
 msgstr "同一件事，换个角度也许会有新发现。"
 
@@ -199,6 +205,9 @@ msgstr "需要管理员权限。"
 
 msgid "Administrator-imported resources"
 msgstr "管理员导入资源"
+
+msgid "Advanced rendering and terms anchor"
+msgstr "高级渲染与条款锚点"
 
 msgid "After"
 msgstr "变更后"
@@ -409,6 +418,12 @@ msgstr "不能写入目录保护文件。"
 
 msgid "Capacity is partial or references are unknown. Observed bytes are not a complete size; complete values are unavailable."
 msgstr "容量盘点不完整或引用未知。观察字节数不是完整占用，完整容量值暂不可用。"
+
+msgid "Capture frame as thumbnail"
+msgstr "截取当前画面作为缩略图"
+
+msgid "Capturing frame…"
+msgstr "正在截取画面…"
 
 msgid "Catalog"
 msgstr "目录"
@@ -638,6 +653,9 @@ msgstr "清除缩略图引用（保留文件）"
 msgid "Click"
 msgstr "点击"
 
+msgid "Close dialogue"
+msgstr "关闭对话"
+
 msgid "Close interaction"
 msgstr "收起互动"
 
@@ -737,6 +755,15 @@ msgstr "当前、上一版与共享资源引用"
 msgid "Current, previous, disabled or trashed resources and intersecting references are protected."
 msgstr "当前、上一版、停用和回收站资源及与它们交叉的引用均受保护。"
 
+msgid "Custom expression labels are invalid."
+msgstr "自定义表情名称无效。"
+
+msgid "Custom motion and expression labels"
+msgstr "自定义动作与表情名称"
+
+msgid "Custom motion labels are invalid."
+msgstr "自定义动作名称无效。"
+
 msgid "Default layout configuration is invalid."
 msgstr "默认布局配置无效。"
 
@@ -787,6 +814,9 @@ msgstr "磁盘资源盘点"
 
 msgid "Display entry ready"
 msgstr "可显示"
+
+msgid "DisplayInfo (.cdi3.json): %1$s parameters, %2$s parts."
+msgstr "显示信息（.cdi3.json）：%1$s 个参数，%2$s 个部件。"
 
 msgid "Displeased"
 msgstr "不满"
@@ -887,6 +917,9 @@ msgstr "表情目录过大。"
 msgid "Expression is invalid."
 msgstr "Expression 无效。"
 
+msgid "Expression labels"
+msgstr "表情名称"
+
 msgid "Expression reset"
 msgstr "已恢复默认表情"
 
@@ -928,6 +961,12 @@ msgstr "遇到喜欢的内容，记得给自己留个书签哦。"
 
 msgid "Found something you like? Stay a little longer."
 msgstr "发现喜欢的内容，就多停留一会儿吧。"
+
+msgid "Frame capture failed. Ensure the preview is running and try again."
+msgstr "截取画面失败，请确认预览正在运行后重试。"
+
+msgid "Frame captured. Uploading thumbnail…"
+msgstr "已截取画面，正在上传缩略图…"
 
 msgid "Free positioning"
 msgstr "自由放置"
@@ -1055,6 +1094,9 @@ msgstr "命中区域绑定已保存。"
 msgid "Hit areas"
 msgstr "命中区域"
 
+msgid "Horizontal render offset (-2.0–2.0)"
+msgstr "水平渲染偏移（-2.0–2.0）"
+
 msgid "I am here."
 msgstr "我在这里。"
 
@@ -1072,6 +1114,9 @@ msgstr "我有权在本站使用新资源，并已阅读来源许可与使用条
 
 msgid "I have the right to use these resources on this site and have read their source licenses and terms."
 msgstr "我有权在本站使用资源，并已阅读其来源许可与使用条件。"
+
+msgid "I have the right to use this frame as the character thumbnail on this site."
+msgstr "我确认有权在本站使用该截图作为角色缩略图。"
 
 msgid "I have the right to use this image on this site and have read its source license and terms."
 msgstr "我有权在本站使用这张图片，并已阅读来源许可与使用条件。"
@@ -1217,6 +1262,12 @@ msgstr "一起慢慢度过这个晚上吧。"
 msgid "Limits: 20,000 entries, 3 seconds, 500 displayed paths and 1,000 references. Counts may be partial. Source permissions are unknown; preserve every referenced directory, including disabled and trashed characters."
 msgstr "限制：20,000 项、3 秒、显示 500 条路径、1,000 条引用。统计可能不完整。资源使用权限未知；应保留所有被引用目录，包括停用与回收站角色。"
 
+msgid "Live model preview"
+msgstr "实时模型预览"
+
+msgid "Live preview ready. Adjust layout or rendering on the left."
+msgstr "实时预览已就绪，可在左侧调整布局或渲染参数。"
+
 msgid "Loading cancelled"
 msgstr "已取消加载"
 
@@ -1328,6 +1379,9 @@ msgstr "动作文件不可用"
 msgid "Motion files must be Version 3 JSON."
 msgstr "动作文件必须是 Version 3 JSON。"
 
+msgid "Motion labels"
+msgstr "动作名称"
+
 msgid "Motion or expression resources are invalid. Try again."
 msgstr "动作或表情资源无效，请重试"
 
@@ -1339,6 +1393,9 @@ msgstr "动作"
 
 msgid "Motions is invalid."
 msgstr "Motions 无效。"
+
+msgid "Move down %s"
+msgstr "下移 %s"
 
 msgid "Move mascot"
 msgstr "移动看板娘"
@@ -1354,6 +1411,9 @@ msgstr "移入恢复区"
 
 msgid "Move to trash"
 msgstr "移入回收站"
+
+msgid "Move up %s"
+msgstr "上移 %s"
 
 msgid "Multiple hard links; ownership and physical storage are unknown."
 msgstr "存在多个硬链接，归属和实际磁盘占用不明。"
@@ -1442,6 +1502,9 @@ msgstr "尚未导入"
 msgid "Nothing has been saved. Applying replaces the selected sections, including removal of existing lines or presets missing from the template. Occasional chatter keeps this character’s current enable setting; empty imported lines turn it off."
 msgstr "尚未保存任何变更。应用将替换所选设置区，模板中没有的原台词或快捷互动也会被移除。偶尔闲聊保留此角色当前的启用状态；导入空台词时会关闭。"
 
+msgid "Nothing is loaded until you start. Adjust layout, rendering and motions on the left to inspect changes live, or capture a frame as the character thumbnail."
+msgstr "启动前不会加载任何模型资源。可在左侧调整布局、渲染和动作以实时查看效果，或截取当前画面作为角色缩略图。"
+
 msgid "Nothing is loaded until you start. Changes remain unsaved."
 msgstr "点击开始后才加载角色；草稿不会保存。"
 
@@ -1498,6 +1561,9 @@ msgstr "张嘴皱眉"
 
 msgid "Open palms · head tilt"
 msgstr "摊手侧头"
+
+msgid "Optional display names shown in the visitor interaction menu and admin dropdowns. Leave blank to use the default catalog label."
+msgstr "可选的显示名称，用于前台交互菜单与后台下拉列表；留空则使用默认目录名称。"
 
 msgid "Optional local dialogue. One alternative per line; up to 8 lines per event and 300 bytes per line. Occasional chatter also requires a reader opt-in and waits 1–2 cooldown periods (90–1800 seconds). Return requires at least 60 seconds away. Readers can choose automatic, active only or silent."
 msgstr "可选的本地台词，每行一个备选，每个事件最多 8 句，每句最多 300 字节。偶尔闲聊需读者主动开启，并等待 1–2 倍冷却间隔（90–1800 秒）。离开至少 60 秒后才显示返回台词。读者可选择自动、仅互动或静音。"
@@ -1565,8 +1631,17 @@ msgstr "已永久删除"
 msgid "Physics"
 msgstr "物理"
 
+msgid "Play idle"
+msgstr "播放待机"
+
 msgid "Play motion"
 msgstr "播放动作"
+
+msgid "Play welcome"
+msgstr "播放欢迎"
+
+msgid "Play welcome motion automatically"
+msgstr "自动播放欢迎动作"
 
 msgid "Pointer interactions"
 msgstr "指针互动"
@@ -1579,6 +1654,9 @@ msgstr "拖动后的停靠方式"
 
 msgid "Position and size"
 msgstr "位置与大小"
+
+msgid "Prefer WebGL 2 renderer (falls back to WebGL 1 if unavailable)"
+msgstr "优先使用 WebGL 2 渲染（不可用时自动回退到 WebGL 1）"
 
 msgid "Prepared records retain the original directory or a complete recovery payload. Interrupted deletion remains partial; it cannot be restored. Review again before continuing deletion. Keep recovery manifests with their payloads."
 msgstr "已准备的记录会保留原目录或完整的恢复副本。删除中断后可能只剩部分文件，不能再还原；继续删除前须重新复核。请将恢复清单与对应文件一同保留。"
@@ -1718,6 +1796,9 @@ msgstr "准备好了吗？今天也来挑战一个新问题。"
 msgid "Reason"
 msgstr "原因"
 
+msgid "Rebuilding preview for renderer change…"
+msgstr "渲染器已变更，正在重建预览…"
+
 msgid "Recent characters"
 msgstr "最近角色"
 
@@ -1756,6 +1837,15 @@ msgstr "相对路径"
 
 msgid "Removed"
 msgstr "删除"
+
+msgid "Render scale (0.25–4.0)"
+msgstr "渲染缩放（0.25–4.0）"
+
+msgid "Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0."
+msgstr "渲染缩放须为 0.25–4.0，水平与垂直渲染偏移须为 -2.0–2.0。"
+
+msgid "Render transform values must be valid numbers."
+msgstr "渲染变换参数必须为有效数字。"
 
 msgid "Rendering failed. Try again."
 msgstr "绘图失败，请重试"
@@ -2009,6 +2099,9 @@ msgstr "已保存窗口：%1$s / 20。已替换更早窗口：%2$s。"
 msgid "Saving account preferences…"
 msgstr "正在保存账号偏好…"
 
+msgid "Saving captured thumbnail…"
+msgstr "正在保存截取的缩略图…"
+
 msgid "Say hello"
 msgstr "打招呼"
 
@@ -2123,6 +2216,9 @@ msgstr "候选目录／保留"
 msgid "Stand quietly (idle)"
 msgstr "安静站立（待机）"
 
+msgid "Start live preview"
+msgstr "启动实时预览"
+
 msgid "Start preview"
 msgstr "开始试播"
 
@@ -2191,6 +2287,9 @@ msgstr "模板资源路径必须是动作或表情文件的安全相对路径。
 
 msgid "Terms"
 msgstr "条款"
+
+msgid "Terms anchor (optional)"
+msgstr "条款锚点（可选）"
 
 msgid "Terms configuration is valid."
 msgstr "条款配置正常。"
@@ -2300,8 +2399,8 @@ msgstr "诊断下载超过 2 MiB。请保存可用报告后停止记录，再开
 msgid "The expression catalog contains duplicate, missing or invalid references."
 msgstr "表情目录含重复、缺失或无效引用。"
 
-msgid "The frontend greeting cycles through selected motions. Existing order is retained and new selections are appended. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
-msgstr "点击前台“打招呼”时依次播放已选动作；原有动作顺序保留，新选动作追加；不勾选则关闭此入口。欢迎动作仍遵循首次显示、阅读暂停和手动操作规则。"
+msgid "The frontend greeting cycles through selected motions in the order listed below. Use Move up and Move down to adjust order. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
+msgstr "前台问候会按下方列表顺序轮流播放已勾选动作，可使用上移和下移调整顺序。全部取消勾选则停用问候；欢迎动作仍受首次显示、阅读暂停与手动交互规则约束。"
 
 msgid "The graphics context was lost. Try again."
 msgstr "绘图连接已中断，请重试"
@@ -2618,6 +2717,9 @@ msgstr "正常"
 msgid "Vertical offset (%)"
 msgstr "垂直偏移（%）"
 
+msgid "Vertical render offset (-2.0–2.0)"
+msgstr "垂直渲染偏移（-2.0–2.0）"
+
 msgid "View character entry status"
 msgstr "查看角色入口状态"
 
@@ -2629,6 +2731,12 @@ msgstr "等待期内"
 
 msgid "Want a new topic? Start with a small question."
 msgstr "如果想换个话题，就从一个小问题开始吧。"
+
+msgid "Warning: %1$s texture(s) exceed 4096px (%2$s), which may fail on older or mobile WebGL GPUs."
+msgstr "提示：%1$s 张贴图尺寸超过 4096px（%2$s），在较旧设备或移动端 WebGL GPU 上可能无法显示。"
+
+msgid "WebGL 2 option must be a boolean."
+msgstr "WebGL 2 选项必须为布尔值。"
 
 msgid "Welcome"
 msgstr "欢迎"

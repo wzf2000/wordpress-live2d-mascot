@@ -80,6 +80,12 @@ msgstr "A calm start to the day."
 msgid "A configured reference is invalid, missing, inaccessible or exceeds the report limit; classification is unknown."
 msgstr "A configured reference is invalid, missing, inaccessible or exceeds the report limit; classification is unknown."
 
+msgid "A custom expression label references an unknown expression."
+msgstr "A custom expression label references an unknown expression."
+
+msgid "A custom motion label references an unknown motion."
+msgstr "A custom motion label references an unknown motion."
+
 msgid "A different angle may reveal something new."
 msgstr "A different angle may reveal something new."
 
@@ -202,6 +208,9 @@ msgstr "Administrator permission is required."
 
 msgid "Administrator-imported resources"
 msgstr "Administrator-imported resources"
+
+msgid "Advanced rendering and terms anchor"
+msgstr "Advanced rendering and terms anchor"
 
 msgid "After"
 msgstr "After"
@@ -412,6 +421,12 @@ msgstr "Cannot write the directory protection files."
 
 msgid "Capacity is partial or references are unknown. Observed bytes are not a complete size; complete values are unavailable."
 msgstr "Capacity is partial or references are unknown. Observed bytes are not a complete size; complete values are unavailable."
+
+msgid "Capture frame as thumbnail"
+msgstr "Capture frame as thumbnail"
+
+msgid "Capturing frame…"
+msgstr "Capturing frame…"
 
 msgid "Catalog"
 msgstr "Catalog"
@@ -641,6 +656,9 @@ msgstr "Clear thumbnail reference (retain file)"
 msgid "Click"
 msgstr "Click"
 
+msgid "Close dialogue"
+msgstr "Close dialogue"
+
 msgid "Close interaction"
 msgstr "Close interaction"
 
@@ -740,6 +758,15 @@ msgstr "Current, previous and shared references"
 msgid "Current, previous, disabled or trashed resources and intersecting references are protected."
 msgstr "Current, previous, disabled or trashed resources and intersecting references are protected."
 
+msgid "Custom expression labels are invalid."
+msgstr "Custom expression labels are invalid."
+
+msgid "Custom motion and expression labels"
+msgstr "Custom motion and expression labels"
+
+msgid "Custom motion labels are invalid."
+msgstr "Custom motion labels are invalid."
+
 msgid "Default layout configuration is invalid."
 msgstr "Default layout configuration is invalid."
 
@@ -790,6 +817,9 @@ msgstr "Disk inventory"
 
 msgid "Display entry ready"
 msgstr "Display entry ready"
+
+msgid "DisplayInfo (.cdi3.json): %1$s parameters, %2$s parts."
+msgstr "DisplayInfo (.cdi3.json): %1$s parameters, %2$s parts."
 
 msgid "Displeased"
 msgstr "Displeased"
@@ -890,6 +920,9 @@ msgstr "Expression catalog is too large."
 msgid "Expression is invalid."
 msgstr "Expression is invalid."
 
+msgid "Expression labels"
+msgstr "Expression labels"
+
 msgid "Expression reset"
 msgstr "Expression reset"
 
@@ -931,6 +964,12 @@ msgstr "Found something you like? Leave yourself a bookmark."
 
 msgid "Found something you like? Stay a little longer."
 msgstr "Found something you like? Stay a little longer."
+
+msgid "Frame capture failed. Ensure the preview is running and try again."
+msgstr "Frame capture failed. Ensure the preview is running and try again."
+
+msgid "Frame captured. Uploading thumbnail…"
+msgstr "Frame captured. Uploading thumbnail…"
 
 msgid "Free positioning"
 msgstr "Free positioning"
@@ -1058,6 +1097,9 @@ msgstr "Hit area bindings saved."
 msgid "Hit areas"
 msgstr "Hit areas"
 
+msgid "Horizontal render offset (-2.0–2.0)"
+msgstr "Horizontal render offset (-2.0–2.0)"
+
 msgid "I am here."
 msgstr "I am here."
 
@@ -1075,6 +1117,9 @@ msgstr "I have the right to use the new resources on this site and have read the
 
 msgid "I have the right to use these resources on this site and have read their source licenses and terms."
 msgstr "I have the right to use these resources on this site and have read their source licenses and terms."
+
+msgid "I have the right to use this frame as the character thumbnail on this site."
+msgstr "I have the right to use this frame as the character thumbnail on this site."
 
 msgid "I have the right to use this image on this site and have read its source license and terms."
 msgstr "I have the right to use this image on this site and have read its source license and terms."
@@ -1220,6 +1265,12 @@ msgstr "Let us take the evening slowly."
 msgid "Limits: 20,000 entries, 3 seconds, 500 displayed paths and 1,000 references. Counts may be partial. Source permissions are unknown; preserve every referenced directory, including disabled and trashed characters."
 msgstr "Limits: 20,000 entries, 3 seconds, 500 displayed paths and 1,000 references. Counts may be partial. Source permissions are unknown; preserve every referenced directory, including disabled and trashed characters."
 
+msgid "Live model preview"
+msgstr "Live model preview"
+
+msgid "Live preview ready. Adjust layout or rendering on the left."
+msgstr "Live preview ready. Adjust layout or rendering on the left."
+
 msgid "Loading cancelled"
 msgstr "Loading cancelled"
 
@@ -1331,6 +1382,9 @@ msgstr "Motion file unavailable"
 msgid "Motion files must be Version 3 JSON."
 msgstr "Motion files must be Version 3 JSON."
 
+msgid "Motion labels"
+msgstr "Motion labels"
+
 msgid "Motion or expression resources are invalid. Try again."
 msgstr "Motion or expression resources are invalid. Try again."
 
@@ -1342,6 +1396,9 @@ msgstr "Motions"
 
 msgid "Motions is invalid."
 msgstr "Motions is invalid."
+
+msgid "Move down %s"
+msgstr "Move down %s"
 
 msgid "Move mascot"
 msgstr "Move mascot"
@@ -1357,6 +1414,9 @@ msgstr "Move to recovery storage"
 
 msgid "Move to trash"
 msgstr "Move to trash"
+
+msgid "Move up %s"
+msgstr "Move up %s"
 
 msgid "Multiple hard links; ownership and physical storage are unknown."
 msgstr "Multiple hard links; ownership and physical storage are unknown."
@@ -1445,6 +1505,9 @@ msgstr "Not imported"
 msgid "Nothing has been saved. Applying replaces the selected sections, including removal of existing lines or presets missing from the template. Occasional chatter keeps this character’s current enable setting; empty imported lines turn it off."
 msgstr "Nothing has been saved. Applying replaces the selected sections, including removal of existing lines or presets missing from the template. Occasional chatter keeps this character’s current enable setting; empty imported lines turn it off."
 
+msgid "Nothing is loaded until you start. Adjust layout, rendering and motions on the left to inspect changes live, or capture a frame as the character thumbnail."
+msgstr "Nothing is loaded until you start. Adjust layout, rendering and motions on the left to inspect changes live, or capture a frame as the character thumbnail."
+
 msgid "Nothing is loaded until you start. Changes remain unsaved."
 msgstr "Nothing is loaded until you start. Changes remain unsaved."
 
@@ -1501,6 +1564,9 @@ msgstr "Open mouth · frown"
 
 msgid "Open palms · head tilt"
 msgstr "Open palms · head tilt"
+
+msgid "Optional display names shown in the visitor interaction menu and admin dropdowns. Leave blank to use the default catalog label."
+msgstr "Optional display names shown in the visitor interaction menu and admin dropdowns. Leave blank to use the default catalog label."
 
 msgid "Optional local dialogue. One alternative per line; up to 8 lines per event and 300 bytes per line. Occasional chatter also requires a reader opt-in and waits 1–2 cooldown periods (90–1800 seconds). Return requires at least 60 seconds away. Readers can choose automatic, active only or silent."
 msgstr "Optional local dialogue. One alternative per line; up to 8 lines per event and 300 bytes per line. Occasional chatter also requires a reader opt-in and waits 1–2 cooldown periods (90–1800 seconds). Return requires at least 60 seconds away. Readers can choose automatic, active only or silent."
@@ -1568,8 +1634,17 @@ msgstr "Permanently deleted"
 msgid "Physics"
 msgstr "Physics"
 
+msgid "Play idle"
+msgstr "Play idle"
+
 msgid "Play motion"
 msgstr "Play motion"
+
+msgid "Play welcome"
+msgstr "Play welcome"
+
+msgid "Play welcome motion automatically"
+msgstr "Play welcome motion automatically"
 
 msgid "Pointer interactions"
 msgstr "Pointer interactions"
@@ -1582,6 +1657,9 @@ msgstr "Position after dragging"
 
 msgid "Position and size"
 msgstr "Position and size"
+
+msgid "Prefer WebGL 2 renderer (falls back to WebGL 1 if unavailable)"
+msgstr "Prefer WebGL 2 renderer (falls back to WebGL 1 if unavailable)"
 
 msgid "Prepared records retain the original directory or a complete recovery payload. Interrupted deletion remains partial; it cannot be restored. Review again before continuing deletion. Keep recovery manifests with their payloads."
 msgstr "Prepared records retain the original directory or a complete recovery payload. Interrupted deletion remains partial; it cannot be restored. Review again before continuing deletion. Keep recovery manifests with their payloads."
@@ -1721,6 +1799,9 @@ msgstr "Ready? Let us tackle a new question today."
 msgid "Reason"
 msgstr "Reason"
 
+msgid "Rebuilding preview for renderer change…"
+msgstr "Rebuilding preview for renderer change…"
+
 msgid "Recent characters"
 msgstr "Recent characters"
 
@@ -1759,6 +1840,15 @@ msgstr "Relative path"
 
 msgid "Removed"
 msgstr "Removed"
+
+msgid "Render scale (0.25–4.0)"
+msgstr "Render scale (0.25–4.0)"
+
+msgid "Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0."
+msgstr "Render scale must be 0.25–4.0; horizontal and vertical render positions must be -2.0–2.0."
+
+msgid "Render transform values must be valid numbers."
+msgstr "Render transform values must be valid numbers."
 
 msgid "Rendering failed. Try again."
 msgstr "Rendering failed. Try again."
@@ -2012,6 +2102,9 @@ msgstr "Saved windows: %1$s of 20. Older windows replaced: %2$s."
 msgid "Saving account preferences…"
 msgstr "Saving account preferences…"
 
+msgid "Saving captured thumbnail…"
+msgstr "Saving captured thumbnail…"
+
 msgid "Say hello"
 msgstr "Say hello"
 
@@ -2126,6 +2219,9 @@ msgstr "Staging / preserve"
 msgid "Stand quietly (idle)"
 msgstr "Stand quietly (idle)"
 
+msgid "Start live preview"
+msgstr "Start live preview"
+
 msgid "Start preview"
 msgstr "Start preview"
 
@@ -2194,6 +2290,9 @@ msgstr "Template resource paths must be relative motion or expression files."
 
 msgid "Terms"
 msgstr "Terms"
+
+msgid "Terms anchor (optional)"
+msgstr "Terms anchor (optional)"
 
 msgid "Terms configuration is valid."
 msgstr "Terms configuration is valid."
@@ -2303,8 +2402,8 @@ msgstr "The diagnostic download exceeds 2 MiB. Stop recording and start a new ba
 msgid "The expression catalog contains duplicate, missing or invalid references."
 msgstr "The expression catalog contains duplicate, missing or invalid references."
 
-msgid "The frontend greeting cycles through selected motions. Existing order is retained and new selections are appended. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
-msgstr "The frontend greeting cycles through selected motions. Existing order is retained and new selections are appended. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
+msgid "The frontend greeting cycles through selected motions in the order listed below. Use Move up and Move down to adjust order. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
+msgstr "The frontend greeting cycles through selected motions in the order listed below. Use Move up and Move down to adjust order. Leave all unchecked to disable greetings. Welcome playback still follows first-display, reading suspension and manual interaction rules."
 
 msgid "The graphics context was lost. Try again."
 msgstr "The graphics context was lost. Try again."
@@ -2621,6 +2720,9 @@ msgstr "Valid"
 msgid "Vertical offset (%)"
 msgstr "Vertical offset (%)"
 
+msgid "Vertical render offset (-2.0–2.0)"
+msgstr "Vertical render offset (-2.0–2.0)"
+
 msgid "View character entry status"
 msgstr "View character entry status"
 
@@ -2632,6 +2734,12 @@ msgstr "Waiting period"
 
 msgid "Want a new topic? Start with a small question."
 msgstr "Want a new topic? Start with a small question."
+
+msgid "Warning: %1$s texture(s) exceed 4096px (%2$s), which may fail on older or mobile WebGL GPUs."
+msgstr "Warning: %1$s texture(s) exceed 4096px (%2$s), which may fail on older or mobile WebGL GPUs."
+
+msgid "WebGL 2 option must be a boolean."
+msgstr "WebGL 2 option must be a boolean."
 
 msgid "Welcome"
 msgstr "Welcome"

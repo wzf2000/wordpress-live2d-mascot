@@ -52,6 +52,26 @@ function wzf_mascot_list($value, $label) {
     if (!is_array($value) || !array_is_list($value)) throw new RuntimeException(sprintf(__('%s must be an array.', 'live2d-show'), $label));
     return $value;
 }
+function l2d_mascot_filename_label($file, $suffix_regex) {
+    if (!is_string($file)) return null;
+    $base = basename($file);
+    $stem = preg_replace($suffix_regex, '', $base);
+    $stem = trim(preg_replace('/\s+/', ' ', preg_replace('/[_\-]+/', ' ', (string)$stem)));
+    if ($stem !== '' && strlen($stem) <= 120 && strip_tags($stem) === $stem && !preg_match('/[\x00-\x1f\x7f]/', $stem) && !preg_match('/\A[0-9\s]+\z/', $stem)) {
+        return preg_replace_callback('/\b[a-z]/', function($m) { return strtoupper($m[0]); }, $stem);
+    }
+    return null;
+}
+function l2d_mascot_motion_label($group, $item, $ordinal) {
+    $fallback = (trim((string)$group) !== '' ? (string)$group : 'Motion') . ' ' . (int)$ordinal;
+    if (is_array($item) && is_string($item['Name'] ?? null)) {
+        $name = trim($item['Name']);
+        if ($name !== '' && strlen($name) <= 120 && strip_tags($name) === $name && !preg_match('/[\x00-\x1f\x7f]/', $name)) {
+            return $name;
+        }
+    }
+    return l2d_mascot_filename_label($item['File'] ?? null, '/\.motion3\.json\z/i') ?? $fallback;
+}
 function wzf_mascot_model_zip($path) {
     if (!class_exists('ZipArchive')) throw new RuntimeException(__('The server requires PHP ZipArchive.', 'live2d-show'));
     if (filesize($path) > 64 * 1024 * 1024) throw new RuntimeException(__('ZIP must not exceed 64 MiB.', 'live2d-show'));
@@ -72,7 +92,7 @@ function wzf_mascot_model_zip($path) {
             $mode = ($attr >> 16) & 0170000;
             if ($opsys === 3 && $mode !== 0 && $mode !== ($dir ? 0040000 : 0100000)) throw new RuntimeException(__('The ZIP must not contain symbolic links or special files.', 'live2d-show'));
             if ($dir) continue;
-            if (!preg_match('~\.(moc3|png|model3\.json|motion3\.json|exp3\.json|physics3\.json|pose3\.json|userdata3\.json|cdi3\.json)$~i', $name) && !str_ends_with($name, '/catalog.json') && $name !== 'catalog.json') throw new RuntimeException(__('The ZIP contains non-runtime resources. Upload only the exported runtime files of one model.', 'live2d-show'));
+            if (!preg_match('~\.(moc3|png|model3\.json|motion3\.json|exp3\.json|physics3\.json|pose3\.json|userdata3\.json|cdi3\.json)$~i', $name) && !str_ends_with(strtolower($name), '/catalog.json') && strtolower($name) !== 'catalog.json') throw new RuntimeException(__('The ZIP contains non-runtime resources. Upload only the exported runtime files of one model.', 'live2d-show'));
             if ($s['size'] > 64 * 1024 * 1024 || ($s['size'] > 1024 * 1024 && $s['size'] > max(1, $s['comp_size']) * 1000)) throw new RuntimeException(__('A ZIP file is too large or has an abnormal compression ratio.', 'live2d-show'));
             $total += $s['size'];
             if ($total > 64 * 1024 * 1024) throw new RuntimeException(__('The total expanded ZIP size exceeds 64 MiB.', 'live2d-show'));
@@ -80,9 +100,9 @@ function wzf_mascot_model_zip($path) {
             if ($raw === false || strlen($raw) !== $s['size']) throw new RuntimeException(__('Cannot read a ZIP entry.', 'live2d-show'));
             $actual_total += strlen($raw);
             if ($actual_total > 64 * 1024 * 1024) throw new RuntimeException(__('The actual expanded size exceeds the limit.', 'live2d-show'));
-            if (str_ends_with($name, '.json')) wzf_mascot_json($raw);
+            if (str_ends_with(strtolower($name), '.json')) wzf_mascot_json($raw);
             $files[$name] = $raw;
-            if (str_ends_with($name, '.model3.json')) $models[] = $name;
+            if (str_ends_with(strtolower($name), '.model3.json')) $models[] = $name;
         }
         if (count($models) !== 1) throw new RuntimeException(__('The ZIP must contain exactly one model3.json.', 'live2d-show'));
         $model_name = $models[0]; $prefix = dirname($model_name); $prefix = $prefix === '.' ? '' : $prefix . '/';
@@ -93,7 +113,7 @@ function wzf_mascot_model_zip($path) {
         $selected = [basename($model_name)=>$files[$model_name]];
         $take = function($relative, $suffix) use ($prefix, $files, &$selected) {
             $relative = wzf_mascot_path($relative);
-            if (!str_ends_with($relative, $suffix) || !array_key_exists($prefix . $relative, $files)) throw new RuntimeException(__('A model reference is missing or has an invalid format.', 'live2d-show'));
+            if (!str_ends_with(strtolower($relative), strtolower($suffix)) || !array_key_exists($prefix . $relative, $files)) throw new RuntimeException(__('A model reference is missing or has an invalid format.', 'live2d-show'));
             $selected[$relative] = $files[$prefix . $relative];
             return $selected[$relative];
         };
@@ -101,20 +121,23 @@ function wzf_mascot_model_zip($path) {
         if (substr($moc, 0, 4) !== 'MOC3') throw new RuntimeException(__('The MOC3 header is invalid.', 'live2d-show'));
         $textures = wzf_mascot_list($refs['Textures'] ?? null, 'Textures');
         if (!$textures || count($textures) > 16) throw new RuntimeException(__('Between 1 and 16 textures are required.', 'live2d-show'));
+        $large_textures = [];
         foreach ($textures as $name) {
             $raw = $take($name, '.png');
             $image = @getimagesizefromstring($raw);
             if (strlen($raw) > 32 * 1024 * 1024 || !$image || $image[2] !== IMAGETYPE_PNG || $image[0] > 8192 || $image[1] > 8192) throw new RuntimeException(__('A PNG texture is invalid or too large.', 'live2d-show'));
+            if ($image[0] > 4096 || $image[1] > 4096) $large_textures[] = $name;
         }
         foreach (['Physics','Pose','UserData','DisplayInfo'] as $field) if (isset($refs[$field])) $take($refs[$field], '.json');
         $motions = []; $expressions = []; $idle = null;
         $groups = $refs['Motions'] ?? [];
         if (!is_array($groups)) throw new RuntimeException(__('Motions is invalid.', 'live2d-show'));
         foreach ($groups as $group=>$items) foreach (wzf_mascot_list($items, 'Motion group') as $item) {
-            if (!is_array($item) || isset($item['Sound'])) throw new RuntimeException(__('Sound references are not supported.', 'live2d-show'));
+            if (!is_array($item) || (array_key_exists('Sound', $item) && $item['Sound'] !== '' && $item['Sound'] !== null)) throw new RuntimeException(__('Sound references are not supported.', 'live2d-show'));
             $take($item['File'] ?? null, '.motion3.json');
-            $id = 'motion-' . (count($motions) + 1);
-            $motions[] = ['id'=>$id,'file'=>$item['File'],'label'=>(string)$group . ' ' . (count($motions) + 1)];
+            $ordinal = count($motions) + 1;
+            $id = 'motion-' . $ordinal;
+            $motions[] = ['id'=>$id,'file'=>$item['File'],'label'=>l2d_mascot_motion_label($group, $item, $ordinal)];
             if ($idle === null) $idle = $id;
         }
         if (!$motions) throw new RuntimeException(__('The model requires at least one valid motion for idle playback.', 'live2d-show'));
@@ -127,10 +150,13 @@ function wzf_mascot_model_zip($path) {
         foreach (wzf_mascot_list($refs['Expressions'] ?? [], 'Expressions') as $item) {
             if (!is_array($item) || !is_string($item['Name'] ?? null) || strlen($item['Name']) > 200) throw new RuntimeException(__('Expression is invalid.', 'live2d-show'));
             $take($item['File'] ?? null, '.exp3.json');
-            $expressions[] = ['id'=>'expression-' . (count($expressions) + 1),'file'=>$item['File'],'label'=>$item['Name']];
+            $ordinal = count($expressions) + 1;
+            $raw_name = trim($item['Name']);
+            $exp_label = $raw_name !== '' ? $raw_name : (l2d_mascot_filename_label($item['File'] ?? null, '/\.exp3\.json\z/i') ?? ('Expression ' . $ordinal));
+            $expressions[] = ['id'=>'expression-' . $ordinal,'file'=>$item['File'],'label'=>$exp_label];
         }
         $selected['catalog.json'] = json_encode(['motions'=>$motions,'expressions'=>$expressions], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        return ['files'=>$selected, 'file'=>basename($model_name), 'idle'=>$idle];
+        return ['files'=>$selected, 'file'=>basename($model_name), 'idle'=>$idle, 'largeTextures'=>$large_textures];
     } finally { $zip->close(); }
 }
 function wzf_mascot_cleanup($path) {
@@ -175,6 +201,7 @@ function wzf_mascot_save_resource($kind, $file, $fields = []) {
         }
         if (!wzf_mascot_resources_update($config)) throw new RuntimeException(__('Cannot save configuration.', 'live2d-show'));
         $saved = true;
+        return ['largeTextures' => $kind === 'model' ? ($model['largeTextures'] ?? []) : []];
     } finally {
         try {
             if ($stage) wzf_mascot_cleanup($stage);
@@ -191,8 +218,9 @@ function wzf_mascot_import_post() {
         $upload = wzf_mascot_resource_upload();
         $fields = [];
         foreach (['id','name','credit'] as $key) $fields[$key] = isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : '';
-        wzf_mascot_save_resource($kind,$upload['tmp_name'],$fields);
+        $result = wzf_mascot_save_resource($kind,$upload['tmp_name'],$fields);
         $notice = __('Resources imported.', 'live2d-show');
+        if (!empty($result['largeTextures'])) $notice .= ' ' . sprintf(__('Warning: %1$s texture(s) exceed 4096px (%2$s), which may fail on older or mobile WebGL GPUs.', 'live2d-show'), number_format_i18n(count($result['largeTextures'])), implode(', ', $result['largeTextures']));
     } catch (Throwable $e) { $notice = wzf_mascot_error_message($e) . ' ' . wzf_mascot_import_guidance($kind); }
     wp_safe_redirect(add_query_arg('mascot_notice', rawurlencode($notice), admin_url('options-general.php?page=wzf-mascot')));
     exit;

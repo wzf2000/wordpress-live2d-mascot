@@ -73,4 +73,28 @@ class AdminInteractionTests(unittest.TestCase):
         $wzf_mascot_template_review=['batch'=>true,'blocked'=>true,'rows'=>['bad-name'=>['error'=>'Invalid name']],'scope'=>'dialogue'];ob_start();wzf_mascot_template_panel(['characters'=>['bad-name'=>['name'=>['invalid']]]],'x');$html=ob_get_clean();echo json_encode(['blocked'=>str_contains($html,'One or more targets are blocked'),'targetFallback'=>str_contains($html,'bad-name · bad-name</label>'),'reviewFallback'=>str_contains($html,'bad-name · bad-name · Blocked'),'noArray'=>!str_contains($html,'Array')]);''')
         self.assertTrue(r['blocked']);self.assertTrue(r['targetFallback']);self.assertTrue(r['reviewFallback']);self.assertTrue(r['noArray'])
 
+    def test_character_mode_preview_enables_capture_and_validates_fields(self):
+        result=self.php(self.setup()+'''
+        $before=$options;
+        $draft=json_encode(['character'=>['size'=>220,'offset'=>15,'renderScale'=>1.25,'renderX'=>-0.3,'renderY'=>0.2,'webgl2'=>true,'idle'=>'custom_idle','welcome'=>'01','greetings'=>['01','custom_idle']]]);
+        $plan=wzf_mascot_preview_plan($config,'legacy_character',$version,$draft);
+        $bad_scale=false;
+        try{wzf_mascot_preview_plan($config,'legacy_character',$version,json_encode(['character'=>['renderScale'=>9.0]]));}catch(Throwable $e){$bad_scale=true;}
+        $legacy_cfg=$config;$legacy_cfg['characters']['legacy_character']['renderScale']=5.0;$legacy_ver=wzf_mascot_config_version($legacy_cfg);
+        $legacy_plan=wzf_mascot_preview_plan($legacy_cfg,'legacy_character',$legacy_ver,json_encode(['character'=>['renderScale'=>5.0]]));
+        $interaction_plan=wzf_mascot_preview_plan($config,'legacy_character',$version,json_encode(['dialogue'=>['click'=>['enabled'=>true,'cooldown'=>30,'lines'=>['Hi']]]]));
+        echo json_encode(['same'=>$before===$options,'plan'=>$plan,'badScale'=>$bad_scale,'legacyScale'=>$legacy_plan['options']['renderScale']??null,'interMode'=>$interaction_plan['mode'],'interAuto'=>$interaction_plan['autoStart'],'interCap'=>$interaction_plan['options']['captureAllowed']??false]);''')
+        self.assertTrue(result['same'])
+        self.assertEqual(result['plan']['mode'],'character')
+        self.assertTrue(result['plan']['autoStart'])
+        self.assertIs(result['plan']['options']['captureAllowed'],True)
+        self.assertIs(result['plan']['options']['webgl2'],True)
+        self.assertAlmostEqual(result['plan']['options']['renderScale'],1.25)
+        self.assertEqual(len(result['plan']['motions']),2)
+        self.assertTrue(result['badScale'])
+        self.assertAlmostEqual(result['legacyScale'],5.0)
+        self.assertEqual(result['interMode'],'interaction')
+        self.assertFalse(result['interAuto'])
+        self.assertFalse(result['interCap'])
+
 if __name__=='__main__':unittest.main()

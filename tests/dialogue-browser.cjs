@@ -481,6 +481,46 @@ const { chromium } = require(process.env.MASCOT_PLAYWRIGHT || 'playwright');
     assert.equal(await adminPage.evaluate(()=>window.__draftSubmits),0);
     assert.equal(await adminPage.evaluate(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;}),true);
     await adminPage.close();checks++;
+    // Speech bubble close button dismisses immediately without polluting bubble textContent.
+    {
+      const p=await context.newPage();const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));
+      await p.goto(fixture.origin+'/?dialogue=1&mobile=1');await ready(p);
+      await bubble(p).waitFor({state:'visible'});
+      assert.equal(await bubble(p).textContent(),'alpha <literal> welcome');
+      const closeBtn=p.locator('.mascot-bubble-close');
+      await closeBtn.waitFor({state:'visible'});
+      assert.equal(await closeBtn.textContent(),'');
+      assert.equal(await closeBtn.evaluate(el=>getComputedStyle(el).position),'sticky');
+      await p.setViewportSize({width:390,height:844});
+      await p.evaluate(()=>window.dispatchEvent(new Event('resize')));
+      const mobileCloseBox=await closeBtn.boundingBox();
+      assert(mobileCloseBox && mobileCloseBox.width>=44 && mobileCloseBox.height>=44,JSON.stringify(mobileCloseBox));
+      await closeBtn.click();
+      await bubble(p).waitFor({state:'hidden'});
+      assert.equal(await bubble(p).textContent(),'');
+      assert.deepEqual(pageErrors,[]);await p.close();checks++;
+    }
+    // Independent "Play welcome motion automatically" toggle works even when dialogueSettings is hidden.
+    {
+      const p=await context.newPage();const pageErrors=[];p.on('pageerror',e=>pageErrors.push(e.message));
+      await p.clock.install();
+      await p.goto(fixture.origin+'/?welcomeOnly=1');await ready(p);
+      await p.getByRole('button',{name:'Interact',exact:true}).click();await expandNavigation(p);
+      const toggle=p.getByLabel('Play welcome motion automatically',{exact:true});
+      assert.equal(await toggle.isVisible(),true,'Welcome motion toggle must remain visible even when dialogueSettings is hidden');
+      assert.equal(await toggle.isChecked(),true);
+      await toggle.uncheck();
+      assert.equal(await p.evaluate(()=>localStorage.getItem('live2d-mascot-welcome-motion-v1')),'disabled');
+      await p.goto(fixture.origin+'/?explicitButtons=1');await ready(p);
+      await p.clock.runFor(2000);
+      assert.equal(await p.evaluate(()=>window.WZFHaruStatus().welcomeCount),0);
+      assert.equal(await bubble(p).textContent(),'alpha welcome');
+      await p.getByRole('button',{name:'Interact',exact:true}).click();
+      await p.getByRole('button',{name:'Say hello',exact:true}).click();
+      await p.waitForFunction(()=>window.__mascotFixture.events.some(e=>e.type==='play-complete'&&e.resource==='wave'));
+      await p.evaluate(()=>localStorage.removeItem('live2d-mascot-welcome-motion-v1'));
+      assert.deepEqual(pageErrors,[]);await p.close();checks++;
+    }
     console.log(JSON.stringify({complete:true,checks,syntheticOnly:true,realRenderingTested:false}));
   } finally {await context.close();await browser.close();await fixture.close();}
 })().catch((e)=>{console.error(e);process.exitCode=1;});

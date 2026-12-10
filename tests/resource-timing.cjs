@@ -1,6 +1,6 @@
 // No SDK/model needed: exercise the actual bounded resource implementation.
 const assert=require('node:assert/strict');
-const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture}=require(process.argv[2]);
+const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture,loadIndexedTextures,allShaderProgramsReady}=require(process.argv[2]);
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 let checks=0;
@@ -67,6 +67,78 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
   }
   const {gl,calls}=makeGL();const stop=new AbortController();gl.texImage2D=()=>stop.abort();
   assert.throws(()=>uploadTexture(gl,valid,stop.signal),e=>e.name==='AbortError');assert.equal(calls.deleted,1);checks++;
+  // WebGL 1 POT enables trilinear mipmap + 4x capped anisotropic filtering; WebGL 1 NPOT falls back to LINEAR; WebGL 2 NPOT enables mipmap.
+  const makeMipGL=(isWebGL2=false,anisoMax=16)=>{
+    const calls={mipmaps:0,errors:0,params:[],aniso:null};
+    class FakeWebGL2 {}
+    const proto=isWebGL2?FakeWebGL2.prototype:Object.prototype;
+    const g=Object.create(proto);
+    Object.assign(g,{NO_ERROR:0,MAX_TEXTURE_SIZE:1,TEXTURE_2D:2,TEXTURE_MIN_FILTER:3,TEXTURE_MAG_FILTER:4,TEXTURE_WRAP_S:5,TEXTURE_WRAP_T:6,LINEAR:10,LINEAR_MIPMAP_LINEAR:11,CLAMP_TO_EDGE:12,RGBA:13,UNSIGNED_BYTE:14,UNPACK_PREMULTIPLY_ALPHA_WEBGL:15,
+      getParameter:(p)=>p===99?anisoMax:4096,isContextLost:()=>false,
+      getError:()=>{calls.errors++;return 0;},createTexture:()=>({}),deleteTexture:()=>{},bindTexture:()=>{},pixelStorei:()=>{},texImage2D:()=>{},
+      generateMipmap:()=>{calls.mipmaps++;},
+      texParameteri:(_t,p,v)=>{calls.params.push([p,v]);},
+      texParameterf:(_t,p,v)=>{if(p===98)calls.aniso=v;},
+      getExtension:(name)=>anisoMax!==null&&name==='EXT_texture_filter_anisotropic'?{MAX_TEXTURE_MAX_ANISOTROPY_EXT:99,TEXTURE_MAX_ANISOTROPY_EXT:98}:null,
+    });
+    return {gl:g,calls,FakeWebGL2};
+  };
+  const potGl=makeMipGL(false,16);
+  assert(uploadTexture(potGl.gl,{naturalWidth:2048,naturalHeight:1024,width:1,height:1},signal));
+  assert.equal(potGl.calls.mipmaps,1);
+  assert(potGl.calls.params.some(([p,v])=>p===potGl.gl.TEXTURE_MIN_FILTER&&v===potGl.gl.LINEAR_MIPMAP_LINEAR));
+  assert.equal(potGl.calls.aniso,4);
+  assert(potGl.calls.errors<=2);checks++;
+  const npotGl1=makeMipGL(false,16);
+  assert(uploadTexture(npotGl1.gl,{naturalWidth:1000,naturalHeight:600,width:1,height:1},signal));
+  assert.equal(npotGl1.calls.mipmaps,0);
+  assert(npotGl1.calls.params.some(([p,v])=>p===npotGl1.gl.TEXTURE_MIN_FILTER&&v===npotGl1.gl.LINEAR));
+  assert.equal(npotGl1.calls.aniso,null);
+  assert(npotGl1.calls.errors<=2);checks++;
+  const prevWebGL2=global.WebGL2RenderingContext;
+  try {
+    const npotGl2=makeMipGL(true,null);
+    global.WebGL2RenderingContext=npotGl2.FakeWebGL2;
+    assert(uploadTexture(npotGl2.gl,{naturalWidth:1000,naturalHeight:600,width:1,height:1},signal));
+    assert.equal(npotGl2.calls.mipmaps,1);
+    assert(npotGl2.calls.params.some(([p,v])=>p===npotGl2.gl.TEXTURE_MIN_FILTER&&v===npotGl2.gl.LINEAR_MIPMAP_LINEAR));
+    assert.equal(npotGl2.calls.aniso,null);
+    assert(npotGl2.calls.errors<=2);checks++;
+  } finally { global.WebGL2RenderingContext=prevWebGL2; }
+  // Out-of-order concurrent multi-texture loads must preserve model texture index order.
+  assert.equal(typeof loadIndexedTextures,'function');
+  {
+    const first=deferred(), second=deferred();
+    const bound=new Map();
+    let seq=0;
+    const orderGl={...gl,createTexture:()=>({id:++seq}),deleteTexture:()=>{},bindTexture:()=>{},pixelStorei:()=>{},texImage2D:()=>{},texParameteri:()=>{},texParameterf:()=>{},generateMipmap:()=>{},getExtension:()=>null,getParameter:()=>4096,getError:()=>0,isContextLost:()=>false};
+    global.fetch=(url)=>String(url).endsWith('a.png')?first.promise:second.promise;
+    const prevBitmap=global.createImageBitmap;
+    global.createImageBitmap=async()=>({width:64,height:64,close(){}});
+    try {
+      const pending=loadIndexedTextures(orderGl,'/root/',['a.png','b.png'],signal,{
+        onBind:(index,tex)=>{bound.set(index,tex);},
+      });
+      // Resolve index 1 (b.png) BEFORE index 0 (a.png).
+      second.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([1])])});
+      await flush();
+      first.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([2])])});
+      const textures=await pending;
+      assert.equal(textures.length,2);
+      assert.equal(textures[0],bound.get(0));
+      assert.equal(textures[1],bound.get(1));
+      assert.equal(textures[0].id,2,'textures[0] must stay at model index 0 even when index 1 finishes first');
+      assert.equal(textures[1].id,1,'textures[1] must stay at model index 1 even when index 1 finishes first');
+    } finally { global.createImageBitmap=prevBitmap; }
+    checks++;
+  }
+  // Shader validation must verify every populated shader set, not just _shaderSets[0].
+  assert.equal(typeof allShaderProgramsReady,'function');
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[{shaderProgram:{}},{shaderProgram:{}}]}),true);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[{shaderProgram:{}},{shaderProgram:0}]}),false);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[]}),false);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:false,_shaderSets:[{shaderProgram:{}}]}),false);
+  checks++;
   console.log(JSON.stringify({complete:true,checks,resourceOnly:true,realRenderingTested:false}));
  }finally{Object.assign(global,original);}
 })().catch(error=>{console.error(error);process.exitCode=1;});

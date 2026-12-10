@@ -879,7 +879,84 @@ if (output) fs.mkdirSync(output, { recursive: true });
         }
       } finally { await isolated.close(); }
     });
-    await context.close(); report.complete = checks.length === 32;
+    await run('custom motionLabels and expressionLabels override catalog labels in dropdowns', async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+      const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+      try {
+        await loadPage(p, '?customLabels=1');
+        await show(p);
+        await interact(p);
+        const motionOpts = await p.getByLabel('Choose motion', { exact: true }).locator('option').allTextContents();
+        const exprOpts = await p.getByLabel('Choose expression', { exact: true }).locator('option').allTextContents();
+        assert.ok(motionOpts.includes('Custom Wave Label'), 'Expected custom motion label, got ' + JSON.stringify(motionOpts));
+        assert.ok(exprOpts.includes('Custom Smile Label'), 'Expected custom expression label, got ' + JSON.stringify(exprOpts));
+      } finally { await isolated.close(); }
+    });
+    await run('DPR-aware canvas buffer resizes up to 720x1080 on HiDPI while keeping dpr=1 default 360x540', async () => {
+      for (const [dpr, targetSize, expectedW, expectedH] of [[1, 180, 360, 540], [2, 240, 480, 720], [3, 260, 720, 1080]]) {
+        const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
+        isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+        const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+        try {
+          await loadPage(p);
+          await show(p);
+          if (targetSize !== 180) {
+            await interact(p);
+            const posSummary = p.locator('.wzf-haru-layout > summary', { hasText: 'Position and size' });
+            await posSummary.click();
+            await p.getByLabel('Character size', { exact: true }).fill(String(targetSize));
+          }
+          const dims = await p.evaluate(() => { const c = document.querySelector('#wzf-haru-character canvas'); return [c.width, c.height]; });
+          assert.deepEqual(dims, [expectedW, expectedH], `dpr=${dpr} size=${targetSize}`);
+        } finally { await isolated.close(); }
+      }
+    });
+    await run('post-init webglcontextlost immediately destroys lost engine and allows clean retry', async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+      const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+      try {
+        await loadPage(p);
+        await show(p);
+        const beforeDestroy = await p.evaluate(() => window.__mascotFixture.events.filter((e) => e.type === 'destroy').length);
+        await p.evaluate(() => document.querySelector('#wzf-haru-character canvas').dispatchEvent(new Event('webglcontextlost', { cancelable: true })));
+        await wait(p, { failed: true });
+        const afterDestroy = await p.evaluate(() => window.__mascotFixture.events.filter((e) => e.type === 'destroy').length);
+        assert.equal(afterDestroy, beforeDestroy + 1, 'Lost engine must be destroyed immediately');
+        await p.locator('.wzfl-mascot-toggle').click();
+        await wait(p, { ready: true, failed: false });
+      } finally { await isolated.close(); }
+    });
+    await run('timed-out Blob script execution clears scriptExecutions cache so retry succeeds', async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      isolated.on('page', (p) => p.on('pageerror', (error) => errors.push(error.message)));
+      const p = await isolated.newPage(); p.setDefaultTimeout(7000);
+      try {
+        await p.clock.install();
+        await loadPage(p);
+        await p.evaluate(() => {
+          const orig = Element.prototype.append;
+          window.__blockFirstBlob = true;
+          Element.prototype.append = function (...nodes) {
+            const blocked = nodes.some((node) => window.__blockFirstBlob && node?.tagName === 'SCRIPT' && typeof node.src === 'string' && node.src.startsWith('blob:'));
+            if (blocked) {
+              window.__blockFirstBlob = false;
+              return;
+            }
+            return orig.apply(this, nodes);
+          };
+        });
+        await p.locator('.wzfl-mascot-toggle').click();
+        await p.getByRole('button', { name: 'Accept terms and show', exact: true }).click();
+        await p.waitForFunction(() => window.__blockFirstBlob === false);
+        await p.clock.runFor(15500);
+        await wait(p, { failed: true, loading: false });
+        await p.locator('.wzfl-mascot-toggle').click();
+        await wait(p, { ready: true, failed: false });
+      } finally { await isolated.close(); }
+    });
+    await context.close(); report.complete = checks.length === 36;
     assert.equal(report.complete, true);
   } catch (error) {
     report.failure = String(error.message); throw error;

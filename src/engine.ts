@@ -4,17 +4,19 @@ import { CubismUserModel } from './framework/model/cubismusermodel';
 import { CubismModelSettingJson } from './framework/cubismmodelsettingjson';
 import { CubismMatrix44 } from './framework/math/cubismmatrix44';
 import { CubismEyeBlink } from './framework/effect/cubismeyeblink';
+import { BreathParameterData, CubismBreath } from './framework/effect/cubismbreath';
 import { CubismShaderManager_WebGL } from './framework/rendering/cubismshader_webgl';
 import { ACubismMotion } from './framework/motion/acubismmotion';
 import { CubismExpressionMotionManager } from './framework/motion/cubismexpressionmotionmanager';
+
+const shaderSourceCache = new Map<string, string>();
 
 import {
   bytes,
   resource,
   jsonResource,
-  decodeImage,
-  textureResource,
-  uploadTexture,
+  loadIndexedTextures,
+  allShaderProgramsReady,
   bounded,
   cancelled,
   checkSignal,
@@ -69,6 +71,71 @@ class Mascot extends CubismUserModel {
   hitAreas: { name: string; drawable: any }[] = [];
   gazeTarget = { x: 0, y: 0 };
   gazeCurrent = { x: 0, y: 0 };
+  private mvpMatrix = new CubismMatrix44();
+  private breath: CubismBreath | null = null;
+  private shaderInFlight = false;
+  private eyeBlinkParamIds = new Set<string>();
+  private motionHasEyeBlink = new Map<string, boolean>();
+  private motionLookup = new Map<string, { group: string; index: number }>();
+  setTransform(renderScale?: number | null, renderX?: number | null, renderY?: number | null) {
+    if (this.disposed) return;
+    const scale =
+      renderScale === null
+        ? 1
+        : typeof renderScale === 'number' && Number.isFinite(renderScale) && renderScale > 0
+          ? renderScale
+          : typeof this.options.renderScale === 'number' &&
+              Number.isFinite(this.options.renderScale) &&
+              this.options.renderScale > 0
+            ? this.options.renderScale
+            : 1;
+    const x =
+      renderX === null
+        ? 0
+        : typeof renderX === 'number' && Number.isFinite(renderX)
+          ? renderX
+          : typeof this.options.renderX === 'number' && Number.isFinite(this.options.renderX)
+            ? this.options.renderX
+            : 0;
+    const y =
+      renderY === null
+        ? 0
+        : typeof renderY === 'number' && Number.isFinite(renderY)
+          ? renderY
+          : typeof this.options.renderY === 'number' && Number.isFinite(this.options.renderY)
+            ? this.options.renderY
+            : 0;
+    this.options.renderScale = scale;
+    this.options.renderX = x;
+    this.options.renderY = y;
+    this._modelMatrix.loadIdentity();
+    this._modelMatrix.setHeight(2 * scale);
+    this._modelMatrix.setPosition(x, y);
+  }
+  resize(width: number, height: number) {
+    if (
+      this.disposed ||
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width < 1 ||
+      height < 1
+    )
+      return;
+    if (this.canvas.width === width && this.canvas.height === height) return;
+    this.canvas.width = width;
+    this.canvas.height = height;
+    if (!this.isInitialized() || this.gl.isContextLost()) return;
+    const renderer = this.getRenderer() as any;
+    if (renderer && Array.isArray(renderer._modelRenderTargets) && renderer._modelRenderTargets.length) {
+      this.createRenderer(width, height);
+      const rebuilt = this.getRenderer();
+      rebuilt.startUp(this.gl);
+      rebuilt.setIsPremultipliedAlpha(true);
+      this.textures.forEach((texture, index) => {
+        if (texture) rebuilt.bindTexture(index, texture);
+      });
+    }
+  }
   capabilities() {
     return { gazeParameters: [...this.gazeParameters.keys()], hitAreas: this.hitAreas.map((area) => area.name) };
   }
@@ -159,10 +226,42 @@ class Mascot extends CubismUserModel {
     if (!this.getModel()) throw new Error("Model validation failed");
     const model=this.getModel();
     const gazeIds=new Set(['ParamAngleX','ParamAngleY','ParamAngleZ','ParamBodyAngleX','ParamEyeBallX','ParamEyeBallY']);
+    const actualParams=new Map<string, any>();
     // getParameterIndex can manufacture virtual indices. Enumerate actual parameters only.
     for (let index=0; index<model.getParameterCount(); index++) {
-      const name=model.getParameterId(index).getString();
+      const handle=model.getParameterId(index);
+      const name=handle.getString();
+      actualParams.set(name,handle);
       if (gazeIds.has(name)) this.gazeParameters.set(name,index);
+    }
+    const breathSpecs: [string, number, number, number, number][] = [
+      ['ParamBreath', 0.5, 0.5, 3.2345, 0.5],
+      ['ParamAngleX', 0.0, 1.5, 6.5345, 0.35],
+      ['ParamAngleY', 0.0, 1.2, 3.5345, 0.35],
+      ['ParamBodyAngleX', 0.0, 0.8, 15.5345, 0.35],
+    ];
+    const breathParams: BreathParameterData[] = [];
+    for (const [name, offset, peak, cycle, weight] of breathSpecs) {
+      const handle = actualParams.get(name);
+      if (handle) breathParams.push(new BreathParameterData(handle, offset, peak, cycle, weight));
+    }
+    if (breathParams.length) {
+      this.breath = CubismBreath.create();
+      this.breath.setParameters(breathParams);
+    }
+    for (let index=0; index<this.settings.getEyeBlinkParameterCount(); index++) {
+      const idHandle = this.settings.getEyeBlinkParameterId(index);
+      if (idHandle) this.eyeBlinkParamIds.add(idHandle.getString());
+    }
+    if (refs.Motions && typeof refs.Motions === 'object') {
+      for (const [group, items] of Object.entries(refs.Motions)) {
+        if (!Array.isArray(items)) continue;
+        items.forEach((item: any, index: number) => {
+          if (item && typeof item.File === 'string' && !this.motionLookup.has(item.File)) {
+            this.motionLookup.set(item.File, { group, index });
+          }
+        });
+      }
     }
     for (let index=0; index<this.settings.getHitAreasCount(); index++) {
       const name=this.settings.getHitAreaName(index),drawable=this.settings.getHitAreaId(index);
@@ -187,49 +286,96 @@ class Mascot extends CubismUserModel {
     renderer.startUp(this.gl);
     renderer.setIsPremultipliedAlpha(true);
     this.phase('texture');
-    await Promise.all(
-      json.FileReferences.Textures.map(async (file: string, index: number) => {
-        const span = this.trace('texture', 'download');
-        const blob = await textureResource(this.root + file, signal, span);
-        const img = await decodeImage(blob, signal, this.trace('texture', 'decode', span?.ordinal));
-        checkSignal(signal);
-        const t = uploadTexture(this.gl, img, signal);
-        this.textures.push(t);
-        renderer.bindTexture(index, t);
-      }),
-    );
+    await loadIndexedTextures(this.gl, this.root, json.FileReferences.Textures, signal, {
+      trace: (kind, stage, ordinal) => this.trace(kind, stage, ordinal),
+      onBind: (index, t) => renderer.bindTexture(index, t),
+      target: this.textures,
+    });
     this.phase('shader');
-    const shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
-    shader.setShaderPath(this.shaderRoot);
-    // Fixed SDK Web 5 R5 integration: intercept its private loader so cancellation
-    // rejects loadShaders before its late registration callback can touch a new model.
-    let shaderError: unknown;
-    (shader as any).loadShader = async (url: string) => {
+    let shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
+    const shaderReady =
+      allShaderProgramsReady(shader) &&
+      (shader as any)._shaderPath === this.shaderRoot &&
+      !this.gl.isContextLost();
+    if (shaderReady) {
+      this.trace('shader', 'reuse')?.finish();
+    } else {
+      if (
+        this.gl.isContextLost() ||
+        (!shader._isShaderLoaded && !shader._isShaderLoading && shader._shaderSets.length) ||
+        ((shader as any)._shaderPath && (shader as any)._shaderPath !== this.shaderRoot)
+      ) {
+        CubismShaderManager_WebGL.deleteInstance();
+        shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
+      }
+      shader.setShaderPath(this.shaderRoot);
+      // Fixed SDK Web 5 R5 integration: intercept its private loader and register hooks
+      // so cancellation or compile errors fail immediately instead of spinning until timeout.
+      let shaderError: unknown;
+      (shader as any).loadShader = async (url: string) => {
+        const cachedSource = shaderSourceCache.get(url);
+        if (cachedSource) {
+          this.trace('shader', 'reuse')?.finish();
+          return cachedSource;
+        }
+        try {
+          const text = (await resource(url, signal, 'text', this.trace('shader', 'download'))) as string;
+          if (typeof text === 'string' && text.length > 0) shaderSourceCache.set(url, text);
+          return text;
+        } catch (error) {
+          shaderError = error;
+          throw error;
+        }
+      };
+      const proto = Object.getPrototypeOf(shader);
+      const sdkLoadShaders = proto.loadShaders.bind(shader);
+      const sdkRegisterShader = proto.registerShader.bind(shader);
+      const sdkRegisterBlendShader = proto.registerBlendShader.bind(shader);
+      (shader as any).loadShaders = async () => {
+        await sdkLoadShaders();
+        // The SDK catches individual fetch failures; restore rejection before registerShader.
+        checkSignal(signal);
+        if (shaderError) throw shaderError;
+      };
+      (shader as any).registerShader = () => {
+        try {
+          sdkRegisterShader();
+        } catch (error) {
+          shaderError = error;
+          throw error;
+        }
+      };
+      (shader as any).registerBlendShader = () => {
+        try {
+          sdkRegisterBlendShader();
+        } catch (error) {
+          shaderError = error;
+          throw error;
+        }
+      };
+      this.shaderInFlight = true;
+      shader.generateShaders();
       try {
-        return await resource(url, signal, 'text', this.trace('shader', 'download'));
+        await bounded(async (waitSignal) => {
+          while (!shader._isShaderLoaded) {
+            checkSignal(waitSignal);
+            if (shaderError) throw shaderError;
+            if (!shader._isShaderLoading && !shader._isShaderLoaded) {
+              throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
+            }
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        }, signal, undefined, this.trace('shader', 'runtime-wait'));
+        checkSignal(signal);
+        if (!allShaderProgramsReady(shader))
+          throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
+        this.shaderInFlight = false;
       } catch (error) {
-        shaderError = error;
+        CubismShaderManager_WebGL.deleteInstance();
+        this.shaderInFlight = false;
         throw error;
       }
-    };
-    const sdkLoadShaders = (shader as any).loadShaders.bind(shader);
-    (shader as any).loadShaders = async () => {
-      await sdkLoadShaders();
-      // The SDK catches individual fetch failures; restore rejection before registerShader.
-      checkSignal(signal);
-      if (shaderError) throw shaderError;
-    };
-    shader.generateShaders();
-    await bounded(async (waitSignal) => {
-      while (!shader._isShaderLoaded) {
-        checkSignal(waitSignal);
-        if (shaderError) throw shaderError;
-        await new Promise((resolve) => setTimeout(resolve, 80));
-      }
-    }, signal, undefined, this.trace('shader', 'runtime-wait'));
-    checkSignal(signal);
-    if (!shader._shaderSets[0]?.shaderProgram)
-      throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
+    }
     this.phase('motion');
     await this.asset('motion', this.idle);
     this.getModel().saveParameters();
@@ -249,10 +395,20 @@ class Mascot extends CubismUserModel {
         (async () => {
           const b = await bytes(this.root + entry.file, this.abort.signal, type === 'motion' ? this.trace('motion', 'download') : undefined);
           checkSignal(this.abort.signal);
-          jsonResource(b);
+          const parsed = jsonResource(b);
+          const lookup = type === 'motion' ? this.motionLookup.get(entry.file) : undefined;
           const m =
             type === 'motion'
-              ? this.loadMotion(b, b.byteLength, id)
+              ? this.loadMotion(
+                  b,
+                  b.byteLength,
+                  id,
+                  undefined,
+                  undefined,
+                  lookup ? this.settings : undefined,
+                  lookup?.group,
+                  lookup?.index,
+                )
               : this.loadExpression(b, b.byteLength, id);
           if (!m) throw Error("Motion file unavailable");
           if (type === 'motion') {
@@ -263,8 +419,32 @@ class Mascot extends CubismUserModel {
               ),
               [],
             );
-            m.setFadeInTime(0.35);
-            m.setFadeOutTime(0.35);
+            const curves = Array.isArray(parsed?.Curves) ? parsed.Curves : [];
+            const hasBlinkCurve = curves.some(
+              (curve: any) =>
+                curve &&
+                ((curve.Target === 'Model' && curve.Id === 'EyeBlink') ||
+                  (curve.Target === 'Parameter' &&
+                    typeof curve.Id === 'string' &&
+                    this.eyeBlinkParamIds.has(curve.Id))),
+            );
+            this.motionHasEyeBlink.set(id, hasBlinkCurve);
+            const modelFadeIn = lookup
+              ? this.settings.getMotionFadeInTimeValue(lookup.group, lookup.index)
+              : -1;
+            const modelFadeOut = lookup
+              ? this.settings.getMotionFadeOutTimeValue(lookup.group, lookup.index)
+              : -1;
+            const jsonFadeIn =
+              typeof parsed?.Meta?.FadeInTime === 'number' && parsed.Meta.FadeInTime >= 0
+                ? parsed.Meta.FadeInTime
+                : -1;
+            const jsonFadeOut =
+              typeof parsed?.Meta?.FadeOutTime === 'number' && parsed.Meta.FadeOutTime >= 0
+                ? parsed.Meta.FadeOutTime
+                : -1;
+            if (modelFadeIn < 0 && jsonFadeIn < 0) m.setFadeInTime(0.35);
+            if (modelFadeOut < 0 && jsonFadeOut < 0) m.setFadeOutTime(0.35);
           }
           map.set(id, m);
           return m;
@@ -398,8 +578,14 @@ class Mascot extends CubismUserModel {
       this.motionElapsed += dt;
       const updated = this._motionManager.updateMotion(model, dt);
       model.saveParameters();
-      if (!updated) this._eyeBlink.updateParameters(model, dt);
+      if (
+        this.settings?.getEyeBlinkParameterCount() > 0 &&
+        (!updated || !this.motionHasEyeBlink.get(this.activeMotion))
+      ) {
+        this._eyeBlink?.updateParameters(model, dt);
+      }
       this._expressionManager.updateMotion(model, dt);
+      this.breath?.updateParameters(model, dt);
       this.applyGaze(dt);
       this._physics?.evaluate(model, dt);
       this._pose?.updateParameters(model, dt);
@@ -408,10 +594,10 @@ class Mascot extends CubismUserModel {
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      const matrix = new CubismMatrix44();
-      matrix.scale((this.canvas.height / this.canvas.width) * 0.92, 0.92);
-      matrix.multiplyByMatrix(this._modelMatrix);
-      this.getRenderer().setMvpMatrix(matrix);
+      this.mvpMatrix.loadIdentity();
+      this.mvpMatrix.scale((this.canvas.height / this.canvas.width) * 0.92, 0.92);
+      this.mvpMatrix.multiplyByMatrix(this._modelMatrix);
+      this.getRenderer().setMvpMatrix(this.mvpMatrix);
       this.getRenderer().setRenderState(null, [0, 0, this.canvas.width, this.canvas.height]);
       this.getRenderer().drawModel(this.shaderRoot);
       this.copyCaptureFrame();
@@ -449,13 +635,25 @@ class Mascot extends CubismUserModel {
     this.abort.abort();
     stopQueue(this._expressionManager);
     this.release();
+    if (this.breath) {
+      CubismBreath.delete(this.breath);
+      this.breath = null;
+    }
+    this.settings?.release?.();
+    this.settings = null;
     for (const m of this.motions.values()) ACubismMotion.delete(m);
     for (const m of this.expressions.values()) ACubismMotion.delete(m);
     this.motions.clear();
     this.expressions.clear();
-    for (const t of this.textures) this.gl.deleteTexture(t);
+    const lost = this.gl.isContextLost();
+    if (!lost) {
+      for (const t of this.textures) if (t) this.gl.deleteTexture(t);
+    }
     this.textures = [];
-    CubismShaderManager_WebGL.deleteInstance();
+    if (lost || this.shaderInFlight) {
+      CubismShaderManager_WebGL.deleteInstance();
+      this.shaderInFlight = false;
+    }
   }
 }
 (window as any).WZFHaruEngine = {
@@ -474,9 +672,12 @@ class Mascot extends CubismUserModel {
     // idempotent and cannot release the shader manager of a newer create.
     const abort = () => instance.destroy();
     signal.addEventListener('abort', abort, { once: true });
-    const contextLost = () => instance.abort.abort(
-      new ResourceError('context-lost', "The graphics context was lost. Try again.", 'webgl'),
-    );
+    const contextLost = (event: Event) => {
+      event.preventDefault();
+      instance.abort.abort(
+        new ResourceError('context-lost', "The graphics context was lost. Try again.", 'webgl'),
+      );
+    };
     canvas.addEventListener('webglcontextlost', contextLost);
     const timer = setTimeout(
       () =>

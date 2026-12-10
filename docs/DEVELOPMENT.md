@@ -2,13 +2,13 @@
 
 [文档首页](index.md) · [安装指南](INSTALL.md) · [通知与互动](INTERACTIONS.md)
 
-适用于 3.13.5。以下命令从仓库根目录执行；不用于直接修改生产站点。
+适用于 3.14.0。以下命令从仓库根目录执行；不用于直接修改生产站点。
 
 ## 构建与打包
 
 配套源码 ZIP 根为 `wordpress-live2d-mascot/`，自包含插件文件与固定 Framework，可重建或再打包。需要 Python 3、Node.js 和 **esbuild 0.25.12**。
 
-前台控制器维护在 `src/loader.js`。常规构建压缩局部变量名和空白。源码包可用 Python 核对控制器首行登记的源码和产物摘要，CI 会从可读源码重新编译并比对完整产物。
+前台控制器维护在 `src/loader.js`，引擎与样式分别维护在 `src/engine.ts` 与 `src/style.css`。常规构建使用固定 `esbuild 0.25.12` 对引擎、控制器与样式执行压缩并保留合法许可证注释（CSS 首行以 `css_banner` 登记源码与产物摘要，与 `loader_banner` 对称）。源码包可用 Python 核对首行摘要，CI 会从可读源码重新编译并逐字节比对完整产物。
 
 以下命令用于克隆后的当前 main 工作树；`npm run check` 需要 Git 提交信息。从发行源码 ZIP 开发时，请遵循包内 README，可独立运行测试、构建和打包。3.7.0 源码包包含 npm／CI 入口；历史 3.5.0 附件保持原样。
 
@@ -28,7 +28,9 @@ python3 build.py --esbuild node_modules/.bin/esbuild
 python3 tools/package_release.py --out build/public-release-unique
 ```
 
-维护版本时同时修改 `plugin/live2d-show.php` 的 `Version` header 与前台 `$config` 的 `version`；CI 与打包共用的版本入口要求二者唯一且相等，实际 WordPress 集成还核对网页输出和已安装插件版本。
+维护版本时同时修改 `plugin/live2d-show.php` 的 `Version` header、`L2D_MASCOT_VERSION` 常量与前台 `$config` 的 `version`；CI 与打包共用的版本入口要求三者一致，实际 WordPress 集成还核对网页输出和已安装插件版本。
+
+静态目录 JSON 外置文件在写入更新时采用 15 分钟宽限期（每语种保留最多 3 份近期旧哈希文件），并同步刷新其他已存在语种目录与只读目录索引缓存，避免已缓存 HTML 页面在刷新过渡期内命中旧哈希返回 404；停用全部角色时立即清理全部旧目录文件与索引。
 
 输出安装 ZIP、源码 ZIP、SHA256SUMS 与机器清单。工具只读取明确白名单、当前前端资源和固定 13 个着色器；不读取忽略目录中的旧 Core、模型、历史元数据或备份。拒绝软链、缺失、非空角色清单、带 Core/model 的清单与哈希不一致。
 
