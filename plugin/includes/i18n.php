@@ -320,5 +320,7 @@ function wzf_mascot_frontend_translations() {
         'The character texture could not be displayed. Retry or choose another character.'=>__('The character texture could not be displayed. Retry or choose another character.', 'live2d-show'),
         'The character texture is missing. Choose another character or ask the site administrator to repair it.'=>__('The character texture is missing. Choose another character or ask the site administrator to repair it.', 'live2d-show'),
         'The character texture could not be downloaded. Retry later or choose another character.'=>__('The character texture could not be downloaded. Retry later or choose another character.', 'live2d-show'),
+        'Close dialogue'=>__('Close dialogue', 'live2d-show'),
+        'Play welcome motion automatically'=>__('Play welcome motion automatically', 'live2d-show'),
     ];
 }

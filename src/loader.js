@@ -169,28 +169,30 @@
       }
     } catch {}
     let dialogueMode = 'auto';
+    let welcomeMotionEnabled = true;
     try {
       const saved = localStorage.getItem('wzf-mascot-dialogue-v1');
       if (['auto', 'active', 'silent'].includes(saved)) dialogueMode = saved;
+      if (localStorage.getItem('live2d-mascot-welcome-motion-v1') === 'disabled') welcomeMotionEnabled = false;
     } catch {}
     const dialogueShown = new Map(), dialogueLast = new Map();
-    let bubble = null, bubbleTimer = null, dialogueWelcomeConsumed = false,
+    let bubble = null, bubbleText = null, bubbleClose = null, bubbleTimer = null, dialogueWelcomeConsumed = false,
       lastDialogue = -Infinity, awayAt = null, bubbleMoving = false, bubbleTouch = false;
-    const dialogueDuration = () => Math.max(4500, Math.min(30000, 1500 + [...(bubble?.textContent || '')].reduce((time, char) => time + (/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u.test(char) ? 180 : 45), 0)));
+    const dialogueDuration = () => Math.max(4500, Math.min(30000, 1500 + [...(bubbleText?.textContent || '')].reduce((time, char) => time + (/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/u.test(char) ? 180 : 45), 0)));
     const scheduleDialogueHide = () => {
       clearTimeout(bubbleTimer); bubbleTimer = null;
-      if (!bubble || bubble.hidden || bubbleMoving || bubbleTouch || bubble === document.activeElement || bubble.matches(':hover')) return;
+      if (!bubble || bubble.hidden || bubbleMoving || bubbleTouch || bubble.contains(document.activeElement) || bubble.matches(':hover')) return;
       bubbleTimer = setTimeout(clearDialogue, dialogueDuration());
     };
     const clearDialogue = (replacing = false) => {
       clearTimeout(bubbleTimer);
       bubbleTimer = null;
       if (bubble) {
-        if (!replacing && document.activeElement === bubble) {
+        if (!replacing && bubble.contains(document.activeElement)) {
           const target = permitted() ? (!panelToggle.hidden ? panelToggle : !button.hidden ? button : null) : null;
-          if (target) target.focus({preventScroll:true}); else bubble.blur();
+          if (target) target.focus({preventScroll:true}); else document.activeElement?.blur?.();
         }
-        bubble.textContent = '';
+        if (bubbleText) bubbleText.textContent = '';
         if (!replacing) { bubble.hidden = true; bubbleTouch = false; if(dragHandle)dragHandle.style.zIndex=''; }
       }
     };
@@ -199,10 +201,11 @@
           (proactive && (dialogueMode !== 'auto' || preview))) return false;
       if (typeof line !== 'string' || !line.trim() || new TextEncoder().encode(line).length > 300 || /[\u0000-\u001f\u007f]/.test(line)) return false;
       clearDialogue(true);
-      if (!bubble) return false;
+      if (!bubble || !bubbleText) return false;
       lastDialogue = performance.now();
       cancelIdle();
-      bubble.textContent = line;
+      bubbleText.textContent = line;
+      bubble.replaceChildren(bubbleText, bubbleClose);
       bubble.hidden = false;
       placeDialogue();
       scheduleDialogueHide();
@@ -271,6 +274,7 @@
       welcomeDialogue();
       if (welcomeConsumed || preview || !allowed() || !engine) return;
       welcomeConsumed = true;
+      if (!welcomeMotionEnabled) return;
       const target = engine,
         g = generation,
         id = characters[active].welcome;
@@ -1063,6 +1067,16 @@
     searchRow.append(characterSearch, clearSearch);
     const dialogueSettings = make('details', '', 'wzf-haru-layout');
     dialogueSettings.append(make('summary', t("Dialogue preferences")), dialogueChoice, idleLabel, idleNotice);
+    const welcomeMotionChoice = make('input'), welcomeMotionLabel = make('label', '', 'wzf-haru-favorites-filter mascot-welcome-toggle');
+    welcomeMotionChoice.type = 'checkbox';
+    welcomeMotionChoice.checked = welcomeMotionEnabled;
+    welcomeMotionLabel.append(welcomeMotionChoice, document.createTextNode(t("Play welcome motion automatically")));
+    welcomeMotionChoice.onchange = () => {
+      welcomeMotionEnabled = welcomeMotionChoice.checked;
+      if (!welcomeMotionEnabled) cancelWelcome();
+      saveLocalPreference('live2d-mascot-welcome-motion-v1', welcomeMotionEnabled ? 'enabled' : 'disabled');
+      paint();
+    };
     const pointerSettings = make('details', '', 'wzf-haru-layout');
     const gazeChoice = make('input'), gazeLabel = make('label', '', 'wzf-haru-favorites-filter'), pointerStatus = make('p');
     gazeChoice.type='checkbox'; gazeChoice.checked=gazeEnabled;
@@ -1138,7 +1152,7 @@
     const chatButton = make('button', t("Chat once"), 'wzf-haru-chat');
     chatButton.onclick = () => idleSpeak(false);
     advancedControls.append(extraPresets, quickSettings, restoreNatural, motion, play, stopMotion, expression, face, resetFace,
-      dialogueSettings, pointerSettings, helpButton, credit);
+      dialogueSettings, welcomeMotionLabel, pointerSettings, helpButton, credit);
     const previewActions = make('div', '', 'wzf-haru-preview-actions');
     previewActions.append(commitButton, cancelPreview);
     panel.append(label, greeting, chatButton, presetControls, presetNotice, previewActions, characterSettings, moreSettings, state);
@@ -1490,6 +1504,11 @@
       if(bubbleMoving){bubbleMoving=false; scheduleDialogueHide();}
       avoidDialogueHandle(bounds);
     };
+    const canvasTargetSize = (renderedSize) => {
+      const dpr = Math.min(3, Math.max(1, Number(window.devicePixelRatio) || 1));
+      const width = Math.max(360, Math.min(720, Math.round(renderedSize * dpr)));
+      return [width, Math.round(width * 1.5)];
+    };
     const layout = () => {
       let renderedSize = desktop.matches
         ? size
@@ -1544,6 +1563,11 @@
             }
           }
           dragHandle.style.left=x+'px'; dragHandle.style.top=y+'px';
+        }
+        if (canvas) {
+          const [cw, ch] = canvasTargetSize(renderedSize);
+          if (engine?.resize) engine.resize(cw, ch);
+          else if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
         }
         placeDialogue();
       }
@@ -1777,6 +1801,8 @@
       captureSettings.hidden = characters[active].captureAllowed !== true || typeof engine?.captureFrame !== 'function';
       accountSettings.hidden = !config.accountEndpoint;
       dialogueSettings.hidden = !Object.values(characters[active].dialogue || {}).some(rule => rule?.enabled === true) && !livePresets.size;
+      welcomeMotionLabel.hidden = !characters[active].welcome;
+      welcomeMotionChoice.disabled = loading;
       greeting.hidden = !engine || failed || (!characters[active].greetings?.length && characters[active].dialogue?.click?.enabled !== true);
       greeting.disabled = !run || !engine || loading || (!greetingMotions().length && dialogueMode === 'silent');
       pointerStatus.textContent=supported.hitAreas.length?t("Model hit areas available: %1$s",supported.hitAreas.join(', ')):t("No model hit areas; normal greeting is used.");
@@ -2065,7 +2091,11 @@
           const tag = make('script');
           const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
           tag.src = url;
+          let settled = false;
           const finish = (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(execTimer);
             tag.onload = tag.onerror = null;
             URL.revokeObjectURL(url);
             tag.remove();
@@ -2073,6 +2103,16 @@
             if (error) reject(error);
             else resolve();
           };
+          const execTimer = setTimeout(
+            () =>
+              finish(
+                Object.assign(new Error(t("Runtime startup timed out. Refresh and retry.")), {
+                  name: 'ResourceError',
+                  code: 'timeout',
+                }),
+              ),
+            15000,
+          );
           tag.onload = () =>
             finish(
               exists()
@@ -2192,15 +2232,18 @@
     };
     const populate = () => {
       populatePresets();
-      for (const [select, items] of [
-        [motion, engine.catalog.motions],
-        [expression, engine.catalog.expressions],
+      const motionLabels = characters[active].motionLabels;
+      const expressionLabels = characters[active].expressionLabels;
+      for (const [select, items, overrides] of [
+        [motion, engine.catalog.motions, motionLabels],
+        [expression, engine.catalog.expressions, expressionLabels],
       ]) {
         select.replaceChildren();
         for (const item of items) {
           const opt = make('option');
           opt.value = item.id;
-          opt.textContent = active === 'haru' ? haruNames[item.id] || item.label : item.label;
+          const custom = overrides && Object.hasOwn(overrides, item.id) && typeof overrides[item.id] === 'string' && overrides[item.id].trim() ? overrides[item.id] : '';
+          opt.textContent = custom || (active === 'haru' ? haruNames[item.id] || item.label : item.label);
           select.append(opt);
         }
       }
@@ -2222,8 +2265,9 @@
         host.id = 'wzf-haru-character';
         host.hidden = true;
         canvas = make('canvas');
-        canvas.width = 360;
-        canvas.height = 540;
+        const [initialW, initialH] = canvasTargetSize(desktop.matches ? size : Math.max(96, Math.min(140, Math.floor(innerWidth * 0.34))));
+        canvas.width = initialW;
+        canvas.height = initialH;
         const touch = make('button', '', 'wzf-haru-touch');
         touch.title = t("Tap to greet");
         touch.onclick = greet;
@@ -2232,7 +2276,26 @@
         bubble.setAttribute('aria-live', 'polite');
         bubble.setAttribute('aria-label', t("Character dialogue"));
         bubble.tabIndex = 0;
-        bubble.onfocus = bubble.onblur = bubble.onpointerenter = bubble.onpointerleave = scheduleDialogueHide;
+        bubbleText = make('span', '', 'mascot-bubble-text');
+        bubbleClose = make('button', '', 'mascot-bubble-close');
+        bubbleClose.setAttribute('aria-label', t("Close dialogue"));
+        const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        closeIcon.setAttribute('aria-hidden', 'true');
+        closeIcon.setAttribute('viewBox', '0 0 12 12');
+        closeIcon.setAttribute('width', '10');
+        closeIcon.setAttribute('height', '10');
+        const closePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        closePath.setAttribute('d', 'M2 2l8 8M10 2l-8 8');
+        closePath.setAttribute('stroke', 'currentColor');
+        closePath.setAttribute('stroke-width', '1.6');
+        closePath.setAttribute('stroke-linecap', 'round');
+        closeIcon.append(closePath);
+        bubbleClose.append(closeIcon);
+        bubbleClose.onclick = () => clearDialogue();
+        bubble.append(bubbleText, bubbleClose);
+        bubble.onpointerenter = bubble.onpointerleave = scheduleDialogueHide;
+        bubble.addEventListener('focusin', scheduleDialogueHide);
+        bubble.addEventListener('focusout', () => setTimeout(scheduleDialogueHide, 0));
         bubble.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') { bubbleTouch=true; scheduleDialogueHide(); } });
         for (const name of ['pointerup','pointercancel']) bubble.addEventListener(name, () => { bubbleTouch=false; scheduleDialogueHide(); });
         for (const name of ['wheel','scroll']) bubble.addEventListener(name, scheduleDialogueHide, {passive:true});
@@ -2243,6 +2306,7 @@
           if (e.currentTarget !== canvas || loading || !engine) return;
           diagnosticError({ code: 'context-lost', category: 'webgl' });
           cancelLoad();
+          destroy(true);
           failed = true;
           loadError = state.textContent = t("The graphics context was lost. Try again.");
           paint();
@@ -2251,6 +2315,7 @@
           if (e.currentTarget !== canvas || loading || !engine) return;
           diagnosticError({ code: 'render', category: 'webgl' });
           cancelLoad();
+          destroy(true);
           failed = true;
           loadError = state.textContent = t("Rendering failed. Try again.");
           paint();
@@ -3006,6 +3071,7 @@
       character: active,
       committed,
       preview,
+      paused: true,
       ...(engine?.state() || {}),
     });
     installReadingSuspension();

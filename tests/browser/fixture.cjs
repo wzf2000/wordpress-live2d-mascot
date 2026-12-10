@@ -45,6 +45,11 @@ async function startFixture(options = {}) {
       if (url.searchParams.get('period') === '1') for (const c of Object.values(config.characters)) c.dialogue.welcome.enabled = false;
       if (url.searchParams.has('long')) for (const c of Object.values(config.characters)) c.dialogue.click.lines = [url.searchParams.get('long') === 'zh' ? '欢迎阅读'.repeat(25) : 'W'.repeat(300)];
       if (url.searchParams.get('omitBeta') === '1') delete config.characters.beta;
+      if (url.searchParams.get('welcomeOnly') === '1') for (const c of Object.values(config.characters)) { c.welcome = 'intro'; delete c.dialogue; delete c.presets; }
+      if (url.searchParams.get('customLabels') === '1') {
+        config.characters.alpha.motionLabels = { wave: 'Custom Wave Label' };
+        config.characters.alpha.expressionLabels = { smile: 'Custom Smile Label' };
+      }
       const external = url.searchParams.get('externalCatalog');
       let inlineConfig = config;
       if (external) {

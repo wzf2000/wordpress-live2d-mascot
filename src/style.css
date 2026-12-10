@@ -558,8 +558,32 @@
 .wzf-haru-consent h2 { margin: 0 0 12px; font-size: 22px; line-height: 1.4; color: inherit; }
 .wzf-haru-consent p { margin: 0 0 14px; color: var(--wzf-mascot-muted); }
 .wzf-haru-consent::backdrop { background: #162b2466; }
-.wzf-haru-bubble { padding: 12px 14px; border-radius: 16px; font-size: 14px; line-height: 1.65; }
+.wzf-haru-bubble { padding: 12px 34px 12px 14px; border-radius: 16px; font-size: 14px; line-height: 1.65; }
+.mascot-bubble-text { display: block; }
+.mascot-bubble-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wzf-mascot-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mascot-bubble-close:hover { background: var(--wzf-mascot-soft); color: var(--wzf-mascot-text); }
+.mascot-bubble-close:focus-visible { outline: 2px solid var(--wzf-mascot-accent); outline-offset: 2px; }
 .wzf-haru-controls > .wzf-haru-bubble { position: relative; grid-column: 1 / -1; width: 100%; max-width: 100%; bottom: auto; box-shadow: none; background: var(--wzf-mascot-soft); font-size: 13px; }
+.wzf-haru-controls > .wzf-haru-bubble .mascot-bubble-close { min-height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+.wzf-haru-controls > .wzf-haru-bubble .mascot-bubble-close:hover { background: var(--wzf-mascot-surface); }
+.mascot-welcome-toggle { grid-column: 1 / -1; }
+.mascot-welcome-toggle[hidden] { display: none; }
 @media (max-width: 782px) {
   .wzf-haru-controls { width: 280px; padding: 14px; font-size: 14px; }
   .wzf-haru-controls .wzf-haru-heading { font-size: 16px; }
