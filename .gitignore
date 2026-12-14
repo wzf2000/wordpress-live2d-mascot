@@ -47,3 +47,5 @@ __pycache__/
 !/plugin/haru-css-52fdb6a9e0eb.css
 !/plugin/haru-engine-72a65ee691f9.js
 !/plugin/haru-loader-55d48c4d23cf.js
+!/plugin/haru-engine-a4f0c0bc3d5f.js
+!/plugin/haru-loader-46b3cc8ad799.js

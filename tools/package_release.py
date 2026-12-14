@@ -53,9 +53,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def loader_banner(source, body):
+def loader_banner(source, resources, body):
     # Offline source packages can detect a stale source or bundle without installing Node.
-    return f'/* src/loader.js {digest(source)}; compiled JS {digest(body)} */\n'.encode('ascii')
+    return f'/* src/loader.js {digest(source)}; src/resources.ts {digest(resources)}; compiled JS {digest(body)} */\n'.encode('ascii')
 
 
 def css_banner(source, body):
@@ -113,7 +113,7 @@ def collect(repo, expected_version=None, source_sha=None):
     loader = files[assets['loader']]
     if loader != source_loader:
         first, newline, body = loader.partition(b'\n')
-        if not body or first + newline != loader_banner(source_loader, body):
+        if not body or first + newline != loader_banner(source_loader, read(repo, 'src/resources.ts'), body):
             raise ValueError('Loader source or compiled body mismatch')
     source_css = read(repo, 'src/style.css')
     css = files[assets['css']]

@@ -1,5 +1,8 @@
-// Resource deadlines include response bodies and decode work, not just HTTP headers.
+// 15 s is the maximum idle interval during a transfer. Execution and decode keep
+// their own fixed budgets. A slow trickle cannot extend the outer deadline.
 export const RESOURCE_TIMEOUT_MS = 15000;
+const MAX_DOWNLOAD_MS = 240000;
+const MAX_RESOURCE_BYTES = 64 * 1024 * 1024;
 export class ResourceError extends Error {
   constructor(
     public code: string,
@@ -22,7 +25,7 @@ function finishSpan(span: ResourceSpan | undefined, error?: unknown, bodyBytes: 
   try { span?.finish(error, bodyBytes); } catch { /* Diagnostics cannot change resource results. */ }
 }
 export function bounded<T>(
-  work: (signal: AbortSignal) => Promise<T>,
+  work: (signal: AbortSignal, progress: () => void) => Promise<T>,
   signal: AbortSignal,
   timeoutMs = RESOURCE_TIMEOUT_MS,
   span?: ResourceSpan,
@@ -50,16 +53,22 @@ export function bounded<T>(
       controller.abort(error);
       finish(error);
     };
-    const timer = setTimeout(() => {
+    const expire = () => {
       const error = new ResourceError('timeout', "Resource loading timed out. Try again.");
       controller.abort(error);
       finish(error);
-    }, timeoutMs);
+    };
+    let timer = setTimeout(expire, timeoutMs);
+    const progress = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      timer = setTimeout(expire, timeoutMs);
+    };
     signal.addEventListener('abort', abort, { once: true });
     Promise.resolve()
       .then(() => {
         checkSignal(controller.signal);
-        return work(controller.signal);
+        return work(controller.signal, progress);
       })
       .then(
         (value) => finish(undefined, value),
@@ -67,45 +76,115 @@ export function bounded<T>(
       );
   });
 }
+type BodyType = 'bytes' | 'blob' | 'text';
+
+async function readBody(response: Response, type: BodyType, signal: AbortSignal, progress: () => void) {
+  // Older WebViews may have fetch but not expose the response stream.
+  if (!response.body?.getReader) {
+    const value = type === 'blob' ? await response.blob() : await response.arrayBuffer();
+    if ((value instanceof Blob ? value.size : value.byteLength) > MAX_RESOURCE_BYTES)
+      throw new ResourceError('invalid', "Character resources are invalid. Retry or choose another character.");
+    return value;
+  }
+  const reader = response.body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, { once: true });
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      checkSignal(signal);
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      length += value.byteLength;
+      if (length > MAX_RESOURCE_BYTES) {
+        cancel();
+        throw new ResourceError('invalid', "Character resources are invalid. Retry or choose another character.");
+      }
+      chunks.push(value);
+      progress();
+    }
+    checkSignal(signal);
+    if (type === 'blob') return new Blob(chunks, { type: response.headers.get('content-type') || '' });
+    const data = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return data.buffer;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
+  }
+}
+
+function retryDelay(signal: AbortSignal) {
+  checkSignal(signal);
+  return new Promise<void>((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); reject(signal.reason || cancelled()); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, 400);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
 export function resource(
   url: string,
   signal: AbortSignal,
-  type: 'bytes' | 'blob' | 'text' = 'bytes',
+  type: BodyType = 'bytes',
   span?: ResourceSpan,
+  budgetMs = MAX_DOWNLOAD_MS,
 ) {
   let bodyBytes: number | null = null;
-  return bounded(async (requestSignal) => {
-    let response: Response;
-    try {
-      response = await fetch(url, { signal: requestSignal, credentials: 'omit' });
-    } catch (error) {
-      checkSignal(requestSignal);
-      throw new ResourceError('network', "Network connection failed. Check your connection and retry.");
+  return bounded(async (overall) => {
+    // Exactly one diagnostic event across attempts. Only retry idempotent GETs,
+    // never invalid data, permission failures, explicit cancellation or Retry-After.
+    for (let attempt = 0; ; attempt++) {
+      let transient = false;
+      try {
+        const raw = await bounded(async (request, progress) => {
+          let response: Response;
+          try {
+            response = await fetch(url, { signal: request, credentials: 'omit' });
+          } catch {
+            checkSignal(request);
+            throw new ResourceError('network', "Network connection failed. Check your connection and retry.");
+          }
+          checkSignal(request);
+          if (!response.ok) {
+            transient = [408, 502, 503, 504].includes(response.status) && !response.headers?.has('retry-after');
+            void response.body?.cancel().catch(() => {});
+            throw new ResourceError(
+              'http',
+              response.status === 404
+                ? "Character resources are missing. Retry or choose another character."
+                : "Resources cannot be downloaded right now. Try again later.",
+            );
+          }
+          progress();
+          try {
+            return await readBody(response, type, request, progress);
+          } catch (error) {
+            checkSignal(request);
+            if (error instanceof ResourceError) throw error;
+            throw new ResourceError('network', "Resource download interrupted. Check your connection and retry.");
+          }
+        }, overall);
+        checkSignal(overall);
+        bodyBytes = raw instanceof Blob ? raw.size : raw.byteLength;
+        return type === 'text' ? new TextDecoder().decode(raw as ArrayBuffer) : raw;
+      } catch (error) {
+        checkSignal(overall);
+        if (attempt || !(error instanceof ResourceError) ||
+            !(transient || error.code === 'timeout' || error.code === 'network')) throw error;
+        await retryDelay(overall);
+      }
     }
-    if (!response.ok) {
-      throw new ResourceError(
-        'http',
-        response.status === 404
-          ? "Character resources are missing. Retry or choose another character."
-          : "Resources cannot be downloaded right now. Try again later.",
-      );
-    }
-    try {
-      const rawText = type === 'text' && span ? await response.arrayBuffer() : null;
-      const value = rawText ? new TextDecoder().decode(rawText) : await (type === 'blob'
-        ? response.blob()
-        : type === 'text'
-          ? response.text()
-          : response.arrayBuffer());
-      checkSignal(requestSignal);
-      if (span) bodyBytes = typeof value === 'string' ? rawText!.byteLength
-        : value instanceof Blob ? value.size : value.byteLength;
-      return value;
-    } catch (error) {
-      checkSignal(requestSignal);
-      throw new ResourceError('network', "Resource download interrupted. Check your connection and retry.");
-    }
-  }, signal, RESOURCE_TIMEOUT_MS, span, () => bodyBytes);
+  }, signal, budgetMs, span, () => bodyBytes);
 }
 export async function bytes(url: string, signal: AbortSignal, span?: ResourceSpan) {
   return (await resource(url, signal, 'bytes', span)) as ArrayBuffer;

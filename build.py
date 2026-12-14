@@ -26,10 +26,10 @@ for key, path in [('engine', args.out / 'engine.js'), ('loader', ROOT / 'src/loa
                   ('css', ROOT / 'src/style.css')]:
     data = path.read_bytes()
     if key == 'loader':
-        body = subprocess.run([args.esbuild, '--target=es2020', '--minify-identifiers',
+        body = subprocess.run([args.esbuild, '--target=es2020', '--bundle', '--format=iife', '--minify-identifiers',
                                '--minify-whitespace', '--charset=utf8', '--legal-comments=inline'],
-                              input=data, stdout=subprocess.PIPE, check=True).stdout
-        data = loader_banner(data, body) + body
+                              input=data, cwd=ROOT/'src', stdout=subprocess.PIPE, check=True).stdout
+        data = loader_banner(data, (ROOT/'src/resources.ts').read_bytes(), body) + body
     elif key == 'css':
         body = subprocess.run([args.esbuild, '--loader=css', '--minify', '--charset=utf8',
                                '--legal-comments=inline'],

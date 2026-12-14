@@ -109,6 +109,12 @@ class ReleasePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Loader source'):
             package(self.repo,self.out)
 
+    def test_packaging_rejects_stale_loader_dependency(self):
+        source = self.repo/'src/resources.ts'
+        source.write_bytes(source.read_bytes()+b'\n// changed after build\n')
+        with self.assertRaisesRegex(ValueError, 'Loader source'):
+            package(self.repo,self.out)
+
     def test_packaging_accepts_bannered_minified_css_and_rejects_stale_or_tampered_css(self):
         source_path = self.repo/'src/style.css'
         source_bytes = source_path.read_bytes()
