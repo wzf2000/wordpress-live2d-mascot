@@ -181,7 +181,7 @@ Occasional chatter is off by default and stays local to this browser. It needs a
 
 During loading, the controls show the current stage: preparing runtime, reading character, or preparing display. Select **Cancel loading** to stop the current attempt and retry when needed.
 
-When the browser can report download progress, a slow transfer can run longer than 15 seconds. The plugin retries a temporary network error at most once. Cancelling stops the wait and prevents another automatic attempt.
+When the browser can report download progress, a slow transfer can run longer than 15 seconds. The plugin retries a temporary network error at most once. During this retry it allows up to 45 seconds without progress, within the original overall time limit. Cancelling stops the wait and prevents another automatic attempt.
 
 Under **More interactions and settings**, **Restore natural state** returns to idle and the default expression, clears the speech bubble, and cancels pending presets, greetings, welcome and same-page commands. Cancelled work cannot play or update feedback later. Display, dialogue and chatter choices stay as selected. The action is unavailable while hidden, loading or suspended for reading.
 
