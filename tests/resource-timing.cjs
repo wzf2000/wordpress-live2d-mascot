@@ -4,6 +4,13 @@ const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTe
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 let checks=0;
+let complete=false;
+process.once('beforeExit',()=>{
+  if(!complete && !process.exitCode){
+    console.error('Resource tests exited with an unresolved promise after '+checks+' checks');
+    process.exitCode=1;
+  }
+});
 const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error,bodyBytes=null)=>events.push({code:error?.name==='AbortError'?'cancelled':error?.code||null,bodyBytes})}};};
 (async()=>{
  const original={fetch:global.fetch,setTimeout:global.setTimeout,clearTimeout:global.clearTimeout,Image:global.Image};
@@ -113,15 +120,21 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
     let seq=0;
     const orderGl={...gl,createTexture:()=>({id:++seq}),deleteTexture:()=>{},bindTexture:()=>{},pixelStorei:()=>{},texImage2D:()=>{},texParameteri:()=>{},texParameterf:()=>{},generateMipmap:()=>{},getExtension:()=>null,getParameter:()=>4096,getError:()=>0,isContextLost:()=>false};
     global.fetch=(url)=>String(url).endsWith('a.png')?first.promise:second.promise;
-    const prevBitmap=global.createImageBitmap;
-    global.createImageBitmap=async()=>({width:64,height:64,close(){}});
+    const prevImage=global.Image;
+    const secondBound=deferred();
+    // decodeImage uses Image.onload for each blob URL, including concurrent decodes.
+    global.Image=class {
+      constructor(){this.naturalWidth=64;this.naturalHeight=64;}
+      set src(url){if(url)queueMicrotask(()=>this.onload?.());}
+    };
     try {
       const pending=loadIndexedTextures(orderGl,'/root/',['a.png','b.png'],signal,{
-        onBind:(index,tex)=>{bound.set(index,tex);},
+        onBind:(index,tex)=>{bound.set(index,tex);if(index===1)secondBound.resolve();},
       });
       // Resolve index 1 (b.png) BEFORE index 0 (a.png).
       second.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([1])])});
-      await flush();
+      await Promise.race([secondBound.promise,pending]);
+      assert.deepEqual([...bound.keys()],[1]);
       first.resolve({ok:true,status:200,blob:async()=>new Blob([new Uint8Array([2])])});
       const textures=await pending;
       assert.equal(textures.length,2);
@@ -129,7 +142,7 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
       assert.equal(textures[1],bound.get(1));
       assert.equal(textures[0].id,2,'textures[0] must stay at model index 0 even when index 1 finishes first');
       assert.equal(textures[1].id,1,'textures[1] must stay at model index 1 even when index 1 finishes first');
-    } finally { global.createImageBitmap=prevBitmap; }
+    } finally { global.Image=prevImage; }
     checks++;
   }
   // Shader validation must verify every populated shader set, not just _shaderSets[0].
@@ -138,7 +151,17 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
   assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[{shaderProgram:{}},{shaderProgram:0}]}),false);
   assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:[]}),false);
   assert.equal(allShaderProgramsReady({_isShaderLoaded:false,_shaderSets:[{shaderProgram:{}}]}),false);
+  // Cubism Web 5 R5 allocates 251 slots, populates 0..247 (11 core + 79*3 blend sets), and leaves 248..250 undefined.
+  const sdkSets=Array.from({length:251},(_,i)=>i<248?{shaderProgram:{id:i}}:{});
+  const blendMap=new Map();for(let base=11;base<248;base+=3)blendMap.set('b'+base,base);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:sdkSets,_blendShaderSetMap:blendMap}),true);
+  const brokenCore=sdkSets.map((entry,i)=>i===4?{shaderProgram:null}:entry);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:brokenCore,_blendShaderSetMap:blendMap}),false);
+  const brokenBlend=sdkSets.map((entry,i)=>i===120?{shaderProgram:null}:entry);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:brokenBlend,_blendShaderSetMap:blendMap}),false);
+  assert.equal(allShaderProgramsReady({_isShaderLoaded:true,_shaderSets:sdkSets,_blendShaderSetMap:new Map()}),false);
   checks++;
+  complete=true;
   console.log(JSON.stringify({complete:true,checks,resourceOnly:true,realRenderingTested:false}));
  }finally{Object.assign(global,original);}
 })().catch(error=>{console.error(error);process.exitCode=1;});

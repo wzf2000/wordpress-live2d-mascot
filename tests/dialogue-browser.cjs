@@ -24,6 +24,22 @@ const { chromium } = require(process.env.MASCOT_PLAYWRIGHT || 'playwright');
   const visibility = (p, hidden) => p.evaluate((value) => {Object.defineProperty(document,'hidden',{configurable:true,value});document.dispatchEvent(new Event('visibilitychange'));},hidden);
   const bubble = (p) => p.locator('.wzf-haru-bubble');
   try {
+    // Keep the greeting clear of the administrator's extra controls on small screens.
+    {
+      const p=await context.newPage();
+      await p.setViewportSize({width:320,height:640});
+      await p.goto(fixture.origin+'/?dialogue=1&mobile=1&role=administrator');
+      await ready(p);
+      await bubble(p).waitFor({state:'visible'});
+      const diagnostics=p.getByText('Local diagnostics',{exact:true});
+      const box=await bubble(p).boundingBox(), control=await diagnostics.boundingBox();
+      assert(box&&control&&box.y>=0&&box.y+box.height<=control.y,JSON.stringify({box,control}));
+      await p.getByRole('button',{name:'Close dialogue',exact:true}).click();
+      await bubble(p).waitFor({state:'hidden'});
+      await diagnostics.click();
+      await p.getByRole('button',{name:'Enable local diagnostics',exact:true}).waitFor({state:'visible'});
+      await p.close();checks++;
+    }
     // Independent channel failures remain visible, while cancelled work cannot
     // overwrite a newer action or leave an error in the downloaded diagnostics.
     for (const [type, action, source = 'picker'] of [

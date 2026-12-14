@@ -1496,7 +1496,15 @@
       bubble.style.maxHeight=Math.max(44,bounds.bottom-bounds.top-12)+'px';
       const text=bubble.getBoundingClientRect();
       const x=clamp(position==='right'?box.right-text.width:box.left,bounds.left,Math.max(bounds.left,bounds.right-text.width));
-      const y=clamp(box.top-text.height+30,bounds.top,Math.max(bounds.top,bounds.bottom-text.height));
+      let y=clamp(box.top-text.height+30,bounds.top,Math.max(bounds.top,bounds.bottom-text.height));
+      if (!desktop.matches) {
+        const dock=controlsDock.getBoundingClientRect(), available=dock.top-bounds.top-8;
+        if (available>=44 && x<dock.right && x+text.width>dock.left && y<dock.bottom && y+text.height>dock.top) {
+          // Keep the close button usable when a tall message needs to scroll above the controls.
+          bubble.style.maxHeight=available+'px';
+          y=Math.max(bounds.top,dock.top-8-text.height);
+        }
+      }
       bubble.style.right='auto';bubble.style.bottom='auto';
       bubble.style.left=(x-box.left)+'px';bubble.style.top=(y-box.top)+'px';
       bubble.scrollTop=scroll;

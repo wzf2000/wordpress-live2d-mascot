@@ -1,6 +1,6 @@
 # 使用文档
 
-**3.14.0** 优化外置静态角色目录的 15 分钟旧文件宽限与多语言刷新，压缩引擎与样式体积，增加限幅 DPR 画布缓冲、安全 Mipmap／各向异性过滤、气泡独立关闭按钮、自动欢迎动作开关，以及后台左表单右实时 Live2D 预览与一键截帧缩略图工作台。位置设置见[移动、停靠和复位](INTERACTIONS.md#移动停靠和复位)。第一次使用从安装指南开始；旧版本请查看对应 Release 源码中的文档。
+**3.14.1** 修复了 Cubism Web 5 R5 首次加载着色器失败的问题，也修正了窄屏上台词气泡与诊断按钮重叠的问题。位置设置见[移动、停靠和复位](INTERACTIONS.md#移动停靠和复位)。第一次使用从安装指南开始；旧版本请查看对应 Release 源码中的文档。
 
 已有的贴图错误提示、手动恢复和 **更多 → 常用互动** 继续可用：按角色选择最多三个入口，只保存在当前浏览器。其余预设仍可从更多区使用，支持取消修改和恢复默认。已有的加载取消、恢复自然状态、后台试播与资源管理保持。使用方法见[互动与偏好指南](INTERACTIONS.md#配置快捷互动)，加载问题见[常见问题与维护](TROUBLESHOOTING.md#贴图错误)。
 
@@ -16,8 +16,8 @@
 
 ## English entry points
 
-The plugin interface supports **en_US / zh_CN**. Version **3.14.0** adds a 15-minute grace window and sibling-locale refresh for externalized static catalog JSON files, minifies runtime engine and frontend CSS assets, introduces DPR-aware canvas scaling, safe mipmap and anisotropic filtering, same-context WebGL shader reuse, subtle idle breathing and non-conflicting blinking, an independent dialogue bubble close button, an automatic welcome-motion toggle, and a side-by-side admin Character Settings workbench with live Live2D preview, render transform/label editing, greeting reordering, and rights-gated one-click thumbnail capture. Existing PageNest bookshelf priority loading, landscape/chapter hiding, edge snapping, texture recovery, quick interactions, loading cancellation, draft previews, resource management and administrator-only diagnostics remain available. Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.0/wordpress-live2d-mascot-3.14.0.zip) to install or upgrade while retaining settings and imported resources. Administrators obtain Core and models separately; installation packages contain neither. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
+The plugin interface supports **en_US / zh_CN**. Version **3.14.1** fixes a WebGL shader initialization error that could prevent a character from appearing on first load. On narrow screens, dialogue bubbles now move clear of the diagnostics button and scroll when needed. Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.1/wordpress-live2d-mascot-3.14.1.zip) to install or upgrade while retaining settings and imported resources. Administrators obtain Core and models separately; installation packages contain neither. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
 
 ## 项目入口
 
-[项目首页](../README.md) · [下载 3.14.0](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.0) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)
+[项目首页](../README.md) · [下载 3.14.1](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.1) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)

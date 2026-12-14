@@ -5,7 +5,7 @@
 <p align="center"><strong>给 WordPress 添一位可切换、可互动，也懂得让出阅读空间的看板娘。</strong></p>
 <p align="center">Character previews · Local favorites · Reading-aware interaction</p>
 <p align="center">
-  <a href="https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.0">下载 3.14.0</a> ·
+  <a href="https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.1">下载 3.14.1</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="docs/index.md">使用文档</a> ·
   <a href="docs/TROUBLESHOOTING.md">常见问题</a> ·
@@ -16,7 +16,7 @@
 
 插件支持独立安装及 PageNest 明暗主题，后台、个人资料和前台控件提供中文与英文。**安装包不含 Cubism Core 或模型**；管理员需从官方或其他有权来源自行取得并导入资源。
 
-**3.14.0** 优化外置静态角色目录的 15 分钟旧文件宽限与多语言同步刷新，压缩引擎与前台样式体积，加入限幅 DPR 画布缓冲、安全 Mipmap／各向异性过滤、同 WebGL 上下文着色器复用、轻柔呼吸与非冲突眨眼、气泡独立关闭按钮和自动欢迎动作开关；并将后台角色设置升级为左表单、右实时 Live2D 预览与一键截帧缩略图工作台。完整变化见[发行说明](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.0)，操作步骤见[互动与偏好](docs/INTERACTIONS.md#配置快捷互动)。
+**3.14.1** 修复了首次显示角色时 WebGL 着色器可能加载失败的问题。窄屏上的台词气泡会避开诊断按钮，长台词可滚动阅读。升级后可继续使用已有的资源和偏好。完整变化见[发行说明](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.1)，操作步骤见[互动与偏好](docs/INTERACTIONS.md#配置快捷互动)。
 
 ## 你能用它做什么
 
@@ -35,7 +35,7 @@
 
 ## 开始使用
 
-**[下载安装包：wordpress-live2d-mascot-3.14.0.zip](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.0/wordpress-live2d-mascot-3.14.0.zip)**
+**[下载安装包：wordpress-live2d-mascot-3.14.1.zip](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.1/wordpress-live2d-mascot-3.14.1.zip)**
 
 1. 在 WordPress 后台 **插件 → 安装插件 → 上传插件**，安装并启用上面的 ZIP。
 2. 打开 **设置 → Live2D Mascot**，从 [Live2D 官方 SDK 下载页](https://www.live2d.com/en/sdk/download/web/)自行取得 **Web 5 R5 Core**，上传 `live2dcubismcore.min.js` 并确认使用权。当前仅接受固定版本的已核验文件。
@@ -44,7 +44,7 @@
 
 首次导入默认不设置欢迎或招呼动作，可在 **角色管理 → 编辑** 中选择。完整步骤、资源限制和升级方法见[安装与资源准备](docs/INSTALL.md)。
 
-后台安装请使用完整插件 ZIP；`-source.zip` 与 GitHub 自动生成的 **Source code** 用于开发。可用发行附件 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.0/SHA256SUMS) 核对下载。
+后台安装请使用完整插件 ZIP；`-source.zip` 与 GitHub 自动生成的 **Source code** 用于开发。可用发行附件 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.1/SHA256SUMS) 核对下载。
 
 ## 使用条件
 
