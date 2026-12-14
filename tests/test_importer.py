@@ -1331,6 +1331,81 @@ class ImporterTests(unittest.TestCase):
         for k in ['lowScale', 'highScale', 'highX', 'lowY', 'badWebgl2', 'unknownMotion', 'htmlMotion', 'unknownExpr']:
             self.assertIsNotNone(report['errs'][k], f'Expected rejection for {k}')
 
+    def texture_preview_setup(self):
+        return self.settings_setup() + """
+        unset($options[WZF_MASCOT_OPTION]['presentation']);
+        file_put_contents($u['path'].'/core.js','stub');
+        $options[WZF_MASCOT_OPTION]['core']=['path'=>'core.js','sha256'=>WZF_MASCOT_CORE_SHA];
+        function plugins_url(...$args){return 'https://example.invalid/plugins/live2d-show';}
+        function wp_json_encode($s,$f=0){return json_encode($s,$f);}
+        require dirname(getenv('TEST_MODULE'),2).'/live2d-show.php';
+        $root=$c['root'];
+        $hint=['source'=>'textures/a.png','file'=>'preview-0123456789abcdef.webp'];
+        $cfg=$options[WZF_MASCOT_OPTION];
+        $cfg['characters']['legacy_character']['texturePreview']=['source'=>'textures/a.png','file'=>'stale.webp'];
+        function front_character($cfg){
+            $data=wzf_mascot_frontend_payload($cfg);
+            if (!isset($data['catalog']['characters']['legacy_character'])) throw new RuntimeException('Character lost');
+            return $data['catalog']['characters']['legacy_character'];
+        }
+        """
+
+    def test_texture_preview_requires_exact_resource_root_and_invalidates_cached_catalog(self):
+        report=self.php(self.texture_preview_setup()+"""
+        $plain=wzf_mascot_catalog_refresh($cfg);
+        $old=front_character($cfg);
+        $cfg['texturePreviews']=[$root=>$hint];
+        $stale=l2d_mascot_catalog_index_lookup($cfg,wzf_mascot_catalog_locale());
+        $new=wzf_mascot_catalog_refresh($cfg);
+        $hit=l2d_mascot_catalog_index_lookup($cfg,wzf_mascot_catalog_locale());
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($new)),true);
+        $cfg['texturePreviews'][$root]['full']='full-fedcba9876543210.webp';
+        $full=front_character($cfg);
+        $fullStale=l2d_mascot_catalog_index_lookup($cfg,wzf_mascot_catalog_locale());
+        $capture=$cfg;
+        $capture['characters']['legacy_character']['captureAllowed']=true;
+        $cfg['texturePreviews']=['legacy_character'=>$hint,rtrim($root,'/')=>$hint];
+        $wrongKey=front_character($cfg);
+        $cfg['texturePreviews']=[$root=>$hint];
+        $options[WZF_MASCOT_OPTION]=$cfg;
+        wzf_mascot_replace_resource("""+json.dumps(str(self.fixture()))+""",'legacy_character',wzf_mascot_config_version($cfg),true);
+        $replaced=get_option(WZF_MASCOT_OPTION);
+        echo json_encode(['old'=>$old,'stale'=>$stale,'rotated'=>$plain!==$new,'hit'=>$hit['catalogUrl']===$new,
+           'catalog'=>$catalog,'full'=>$full,'fullStale'=>$fullStale,'capture'=>front_character($capture),'wrongKey'=>$wrongKey,
+           'rootChanged'=>$root!==$replaced['characters']['legacy_character']['root'],
+           'replaced'=>front_character($replaced)]);""")
+        self.assertTrue(report['rotated'] and report['hit'] and report['rootChanged'],report)
+        self.assertIsNone(report['stale'])
+        self.assertNotIn('texturePreviews',report['catalog'])
+        self.assertEqual(report['catalog']['characters']['legacy_character']['texturePreview'],
+                         {'source':'textures/a.png','file':'preview-0123456789abcdef.webp'})
+        self.assertIsNone(report['fullStale'])
+        self.assertEqual(report['full']['texturePreview'],
+                         {'source':'textures/a.png','file':'preview-0123456789abcdef.webp','full':'full-fedcba9876543210.webp'})
+        for key in ['old','capture','wrongKey','replaced']:
+            self.assertNotIn('texturePreview',report[key],key)
+
+    def test_invalid_texture_preview_is_ignored_without_hiding_character(self):
+        report=self.php(self.texture_preview_setup()+"""
+        $invalid=[null,'file',false,[],['source'=>'textures/a.png'],$hint+['extra'=>'hidden']];
+        foreach (['/a.png','a/../b.png','a//b.png','a.php.png','a%20b.png','a.png?x=.png','a.jpg',
+                  'https://example.invalid/a.png',str_repeat('a',1024).'.png',[]] as $source)
+            $invalid[]=array_replace($hint,['source'=>$source]);
+        foreach (['sub/'.$hint['file'],'../'.$hint['file'],'https://example.invalid/'.$hint['file'],
+                  $hint['file'].'?x=1','preview-0123456789ABCDEF.webp','preview-0123456789abcde.webp',
+                  'preview-0123456789abcdef0.webp','preview-0123456789abcdef.png',[]] as $file)
+            $invalid[]=array_replace($hint,['file'=>$file]);
+        foreach ([null,[],$hint['file'],'sub/full-0123456789abcdef.webp','full-0123456789abcde.webp',
+                  'full-0123456789ABCDEF.webp','full-0123456789abcdef.webp?x=1','full-0123456789abcdef.png'] as $full)
+            $invalid[]=$hint+['full'=>$full];
+        $leaked=[];
+        foreach (array_merge(['bad',false],array_map(fn($entry)=>[$root=>$entry],$invalid)) as $i=>$map) {
+            $cfg['texturePreviews']=$map;
+            if (array_key_exists('texturePreview',front_character($cfg))) $leaked[]=$i;
+        }
+        echo json_encode(['leaked'=>$leaked]);""")
+        self.assertEqual(report,{'leaked':[]})
+
     def test_frontend_payload_exports_sanitized_labels_and_thumbnail_save_returns_json_data(self):
         thumb = self.thumbnail_fixture(64, 64)
         report = self.php(self.settings_setup() + """

@@ -1,6 +1,7 @@
 // No SDK/model needed: exercise the actual bounded resource implementation.
 const assert=require('node:assert/strict');
 const {resource,decodeImage,bounded,RESOURCE_TIMEOUT_MS,textureResource,uploadTexture,loadIndexedTextures,allShaderProgramsReady}=require(process.argv[2]);
+const {texturePlan,firstTexture,fullTexture}=require(process.argv[2]);
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 let checks=0;
@@ -218,6 +219,67 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
       assert.equal(textures[1].id,1,'textures[1] must stay at model index 1 even when index 1 finishes first');
     } finally { global.Image=prevImage; }
     checks++;
+  }
+  // Optional, same-origin, single-atlas path. Lookups must never fetch a
+  // second copy of the large texture just to check the browser cache.
+  {
+    const site='https://example.invalid', root=site+'/model/', file='textures/a.png';
+    const hint={source:file,file:'preview-0123456789abcdef.webp',full:'full-fedcba9876543210.webp'};
+    const previousLocation=global.location, previousImage=global.Image;
+    global.location=new URL(site);
+    global.Image=class{ set src(url){ if (url) queueMicrotask(()=>this.onload?.()); } };
+    try {
+      const options={texturePreview:hint};
+      assert.deepEqual(texturePlan(root,[file],options),hint);
+      for (const [where,files,attrs] of [
+        [site+'@elsewhere.invalid/model/',[file],options], [root,[file,file],options],
+        [root,['other.png'],options], [root,[file],{...options,captureAllowed:true}],
+        [root,[file],{texturePreview:{...hint,file:'../preview-0123456789abcdef.webp'}}],
+        [root,[file],{texturePreview:{...hint,full:'https://elsewhere.invalid/f.webp'}}],
+        [root,[file],{}],
+      ]) assert.equal(texturePlan(where,files,attrs),null);
+      checks++;
+      const paths=[];
+      let hit=null, broken=false;
+      global.fetch=async(url,init)=>{
+        if (url instanceof Request) {
+          assert.equal(url.cache,'only-if-cached');
+          assert.equal(url.mode,'same-origin');
+          assert.equal(url.credentials,'omit');
+          assert([root+hint.full,root+file].includes(url.url));
+          return url.url===hit?new Response('cached'):new Response(null,{status:504});
+        }
+        paths.push(url);
+        assert.equal(init.credentials,'omit');
+        if (url!==root+file) {
+          assert.equal(init.mode,'same-origin');
+          assert.equal(init.redirect,'error');
+          if(broken)return new Response(null,{status:404});
+        }
+        return new Response('texture');
+      };
+      assert.equal((await firstTexture(root,file,hint,signal)).preview,true);
+      assert.deepEqual(paths,[root+hint.file]);checks++;
+      await fullTexture(root,hint,signal);
+      assert.deepEqual(paths.splice(0),[root+hint.file,root+hint.full]);checks++;
+      for (hit of [root+hint.full,root+file]) {
+        assert.equal((await firstTexture(root,file,hint,signal)).preview,false);
+        assert.deepEqual(paths,[]);checks++;
+      }
+      hit=null;broken=true;
+      assert.equal((await firstTexture(root,file,hint,signal)).preview,false);
+      assert.deepEqual(paths.splice(0),[root+hint.file,root+file]);checks++;
+      await fullTexture(root,hint,signal);
+      assert.deepEqual(paths.splice(0),[root+hint.full,root+file]);checks++;
+      const ac=new AbortController();
+      global.fetch=async()=>{ac.abort();throw new Error('cancelled');};
+      await assert.rejects(firstTexture(root,file,hint,ac.signal),err=>err.name==='AbortError');
+      assert.equal(timers.size,0);checks++;
+    } finally {
+      global.Image=previousImage;
+      if(previousLocation===undefined)delete global.location;
+      else global.location=previousLocation;
+    }
   }
   // Shader validation must verify every populated shader set, not just _shaderSets[0].
   assert.equal(typeof allShaderProgramsReady,'function');
