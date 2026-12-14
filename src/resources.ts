@@ -1,6 +1,7 @@
-// 15 s is the maximum idle interval during a transfer. Execution and decode keep
+// Only the one retry tolerates longer pauses. Execution and decode keep
 // their own fixed budgets. A slow trickle cannot extend the outer deadline.
 export const RESOURCE_TIMEOUT_MS = 15000;
+const RETRY_IDLE_MS = 45000;
 const MAX_DOWNLOAD_MS = 240000;
 const MAX_RESOURCE_BYTES = 64 * 1024 * 1024;
 export class ResourceError extends Error {
@@ -173,7 +174,7 @@ export function resource(
             if (error instanceof ResourceError) throw error;
             throw new ResourceError('network', "Resource download interrupted. Check your connection and retry.");
           }
-        }, overall);
+        }, overall, attempt === 0 ? RESOURCE_TIMEOUT_MS : RETRY_IDLE_MS);
         checkSignal(overall);
         bodyBytes = raw instanceof Blob ? raw.size : raw.byteLength;
         return type === 'text' ? new TextDecoder().decode(raw as ArrayBuffer) : raw;

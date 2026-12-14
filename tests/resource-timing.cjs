@@ -87,9 +87,20 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
     const retry=trace(21), next=resource('idle',signal,'blob',retry.span);
     await flush();stream.enqueue(Uint8Array.of(0));await flush();
     await fire(15000);await fire(400);assert.equal(calls,4);
-    stream.enqueue(Uint8Array.of(7,3));stream.close();
+    const secondIdle=findTimer(45000)[0];
+    assert(!findTimer(15000),'First idle timer cannot cancel the retry');
+    stream.enqueue(Uint8Array.of(7,3));await flush();
+    assert.notEqual(findTimer(45000)[0],secondIdle);
+    stream.close();
     assert.deepEqual([...new Uint8Array(await (await next).arrayBuffer())],[7,3]);
     assert.deepEqual(retry.events,[{code:null,bodyBytes:2}]);assert.equal(timers.size,0);checks++;
+    const stalled=assert.rejects(resource('two-stalls',signal),e=>e.code==='timeout');
+    await fire(15000);await fire(400);await fire(45000);
+    await stalled;assert.equal(calls,6);assert.equal(timers.size,0);checks++;
+    const owner=new AbortController();
+    const interrupted=assert.rejects(resource('abort-retry',owner.signal),e=>e.name==='AbortError');
+    await fire(15000);await fire(400);assert(findTimer(45000));owner.abort();
+    await interrupted;assert.equal(calls,8);assert.equal(timers.size,0);checks++;
   }
   {
     let count=0;
