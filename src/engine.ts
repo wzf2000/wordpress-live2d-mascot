@@ -15,6 +15,11 @@ import {
   bytes,
   resource,
   jsonResource,
+  texturePlan,
+  firstTexture,
+  fullTexture,
+  uploadTexture,
+  type TexturePreview,
   loadIndexedTextures,
   allShaderProgramsReady,
   bounded,
@@ -64,6 +69,10 @@ class Mascot extends CubismUserModel {
   expressions = new Map<string, any>();
   pending = new Map<string, Promise<any>>();
   textures: WebGLTexture[] = [];
+  private upgrade: TexturePreview | null = null;
+  private transfer: AbortController | null = null;
+  private nextImage: HTMLImageElement | null = null;
+  private quality: 'preview' | 'full' | 'degraded' = 'full';
   abort = new AbortController();
   sequences = { motion: 0, expression: 0 };
   captureRequest: any = null;
@@ -234,11 +243,18 @@ class Mascot extends CubismUserModel {
       throw new ResourceError('invalid', "Character motion catalog is invalid. Choose another character.");
     }
     this.phase('moc');
-    // Fetch bytes concurrently. Only touch SDK state after all of them arrive.
-    const [moc, physics, pose] = await Promise.all([
-      this.startupBytes('moc', refs.Moc),
+    // Overlap the single atlas with MOC. For multi-atlas models preserve the
+    // original parallel batch so they never queue behind the first texture.
+    const plan = texturePlan(this.root, refs.Textures, this.options);
+    const [physics, pose, first, moc] = await Promise.all([
       refs.Physics ? this.startupBytes('physics', refs.Physics) : undefined,
       refs.Pose ? this.startupBytes('pose', refs.Pose) : undefined,
+      refs.Textures.length === 1 ? firstTexture(this.root, refs.Textures[0], plan, signal,
+        (kind, stage, ordinal) => this.trace(kind, stage, ordinal)).catch(error => {
+          if (error instanceof ResourceError && error.category === 'resource') error.category = 'texture';
+          throw error;
+        }) : undefined,
+      this.startupBytes('moc', refs.Moc),
     ]);
     checkSignal(signal);
     this.loadModel(moc, true);
@@ -305,11 +321,16 @@ class Mascot extends CubismUserModel {
     renderer.setIsPremultipliedAlpha(true);
     this.phase('texture');
     await loadIndexedTextures(this.gl, this.root, json.FileReferences.Textures, signal, {
+      first: first?.image,
       trace: (kind, stage, ordinal) => this.trace(kind, stage, ordinal),
       onBind: (index, t) => renderer.bindTexture(index, t),
       target: this.textures,
     });
     checkSignal(signal);
+    if (first?.preview && plan) {
+      this.upgrade = plan;
+      this.quality = 'preview';
+    }
     this.phase('shader');
     const shaderManager = CubismShaderManager_WebGL.getInstance();
     let shader = shaderManager.getShader(this.gl);
@@ -568,7 +589,49 @@ class Mascot extends CubismUserModel {
       if(this.captureRequest===request){this.captureRequest=null;clearTimeout(request.timer);if(request.copy){request.copy.width=0;request.copy.height=0;}request.reject(error);}
     }
   }
+  textureQuality() { return this.quality; }
+
+  // The full image never gates the first draw. A paused, destroyed or replaced
+  // instance must not update the texture bindings of its successor.
+  private requestFull() {
+    if (!this.upgrade || this.transfer || this.nextImage || this.quality !== 'preview') return;
+    const owner = this.transfer = new AbortController();
+    fullTexture(this.root, this.upgrade, owner.signal).then(image => {
+      if (this.transfer === owner) this.nextImage = image;
+    }, () => {
+      if (this.transfer === owner) this.quality = 'degraded';
+    }).finally(() => {
+      if (this.transfer === owner) this.transfer = null;
+    });
+  }
+
+  private installFull(image: HTMLImageElement) {
+    const gl = this.gl;
+    const active = gl.getParameter(gl.ACTIVE_TEXTURE);
+    const premultiply = gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL);
+    gl.activeTexture(gl.TEXTURE0);
+    const bound = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    let replacement: WebGLTexture | undefined;
+    try {
+      replacement = uploadTexture(gl, image, this.abort.signal);
+      // resize() can rebuild the renderer while the image is in flight.
+      const prior = this.textures[0];
+      this.getRenderer().bindTexture(0, replacement);
+      this.textures[0] = replacement;
+      this.upgrade = null;
+      if (prior) gl.deleteTexture(prior);
+    } catch {
+      if (replacement && !gl.isContextLost()) gl.deleteTexture(replacement);
+      this.quality = 'degraded';
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D, bound && gl.isTexture(bound) ? bound : null);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
+      gl.activeTexture(active);
+    }
+  }
   pause() {
+    this.transfer?.abort();
+    this.transfer = null;
     this.cancelCapture();
     this.resetGaze();
     this.stopped = true;
@@ -579,6 +642,7 @@ class Mascot extends CubismUserModel {
   }
   resume() {
     if (this.disposed || !this.isInitialized() || !this.stopped) return;
+    if (this.upgrade) this.quality = 'preview';
     this.stopped = false;
     this.time = performance.now();
     this.frame = requestAnimationFrame((t) => this.tick(t));
@@ -618,6 +682,10 @@ class Mascot extends CubismUserModel {
       this._pose?.updateParameters(model, dt);
       model.update();
       const gl = this.gl;
+      if (this.nextImage && !gl.isContextLost()) {
+        this.installFull(this.nextImage);
+        this.nextImage = null;
+      }
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -629,6 +697,8 @@ class Mascot extends CubismUserModel {
       this.getRenderer().drawModel(this.shaderRoot);
       this.copyCaptureFrame();
       this.frames++;
+      if (!this.upgrade) this.quality = 'full';
+      else this.requestFull();
       const cost = performance.now() - renderStart;
       this.renderTotal += cost;
       this.renderMax = Math.max(this.renderMax, cost);
@@ -659,6 +729,8 @@ class Mascot extends CubismUserModel {
     if (this.disposed) return;
     this.disposed = true;
     this.pause();
+    this.nextImage = null;
+    this.upgrade = null;
     this.abort.abort();
     stopQueue(this._expressionManager);
     this.release();

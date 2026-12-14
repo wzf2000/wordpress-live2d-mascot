@@ -3,7 +3,7 @@
 Plugin Name: WordPress Live2D Mascot
 Plugin URI: https://github.com/wzf2000/wordpress-live2d-mascot
 Description: 为 WordPress 提供看板娘互动；管理员自行导入有权使用的 Core 与模型，插件不附带这些资源。
-Version: 3.14.2
+Version: 3.14.3
 Author: wzf2000
 Author URI: https://github.com/wzf2000
 License: GPL-2.0-or-later
@@ -14,7 +14,7 @@ Domain Path: /languages
 Requires PHP: 8.2
 */
 if (!defined('ABSPATH')) exit;
-const L2D_MASCOT_VERSION = '3.14.2';
+const L2D_MASCOT_VERSION = '3.14.3';
 const L2D_MASCOT_CATALOG_GRACE_SECONDS = 900;
 const L2D_MASCOT_CATALOG_KEEP_RECENT = 3;
 const L2D_MASCOT_CATALOG_INDEX_OPTION = 'live2d_mascot_catalog_index_v1';
@@ -183,6 +183,23 @@ function wzf_mascot_catalog_write(array $uploads, string $locale, array $payload
     wzf_mascot_catalog_prune($dir, $locale, $filename, false);
     return $url_base . $filename;
 }
+// Server-managed hints only. The engine checks the active model's texture
+// reference before fetching a preview. The catalog never reads either image.
+function l2d_mascot_texture_preview($hint): ?array {
+    if (!is_array($hint) || count($hint) > 3 || array_diff(array_keys($hint), ['source','file','full'])) return null;
+    $source = $hint['source'] ?? null;
+    $file = $hint['file'] ?? null;
+    if (!is_string($file) || !preg_match('/\Apreview-[0-9a-f]{16}\.webp\z/D', $file) ||
+        !is_string($source) || strlen($source) > 1024 || !str_ends_with($source, '.png')) return null;
+    try { wzf_mascot_path($source); }
+    catch (RuntimeException $e) { return null; }
+    $preview = ['source'=>$source, 'file'=>$file];
+    if (array_key_exists('full', $hint)) {
+        if (!is_string($hint['full']) || !preg_match('/\Afull-[0-9a-f]{16}\.webp\z/D', $hint['full'])) return null;
+        $preview['full'] = $hint['full'];
+    }
+    return $preview;
+}
 function wzf_mascot_frontend_payload($resources): ?array {
     if (!is_array($resources) || !is_array($resources['core'] ?? null) || empty($resources['core']) || empty($resources['characters']) || !is_array($resources['characters'])) return null;
     $available = array_filter($resources['characters'], function($c) { return is_array($c) && wzf_mascot_character_status($c) === 'active'; });
@@ -194,6 +211,7 @@ function wzf_mascot_frontend_payload($resources): ?array {
         if (($resources['core']['sha256'] ?? '') !== WZF_MASCOT_CORE_SHA || !is_file($core_path) || !is_readable($core_path) || filesize($core_path) < 1 || filesize($core_path) > 8 * 1024 * 1024) return null;
         $characters = [];
         $index_entries = [];
+        $previews = is_array($resources['texturePreviews'] ?? null) ? $resources['texturePreviews'] : [];
         foreach ($available as $id=>$c) {
             try { $root = wzf_mascot_character_display_check($id, $c, $uploads); }
             catch (Throwable $e) { continue; }
@@ -203,6 +221,12 @@ function wzf_mascot_frontend_payload($resources): ?array {
             unset($c['presetWarnings'], $c['hitWarnings']);
             $c['hitBindings'] = wzf_mascot_hit_bindings($c['hitBindings'] ?? []);
             $c['captureAllowed'] = ($c['captureAllowed'] ?? false) === true;
+            unset($c['texturePreview']);
+            // A same-ID model replacement has a new root and must not inherit the old preview.
+            if ($previews && !$c['captureAllowed'] && $c['root'] === $root . '/' && isset($previews[$c['root']])) {
+                $hint = l2d_mascot_texture_preview($previews[$c['root']]);
+                if ($hint !== null) $c['texturePreview'] = $hint;
+            }
             foreach (['motionLabels', 'expressionLabels'] as $label_key) {
                 if (isset($c[$label_key]) && is_array($c[$label_key])) {
                     $clean_labels = [];
@@ -390,7 +414,7 @@ function wzf_haru_output() {
     }
     // This flag exposes only an optional local tool, never server data or authority.
     // Logged-in HTML must bypass shared page caches (WordPress's normal contract).
-    $config=['version'=>'3.14.2','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
+    $config=['version'=>'3.14.3','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
     if ($catalog_url !== null) {
         $config['catalogUrl'] = $catalog_url;
     } else {

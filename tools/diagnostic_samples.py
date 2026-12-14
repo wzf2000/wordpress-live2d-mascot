@@ -102,7 +102,7 @@ def environment(value):
 RESOURCE_OPERATIONS = {
     "core": ("download", "runtime-wait", "reuse"), "engine": ("download", "runtime-wait", "reuse"),
     "model": ("download",), "catalog": ("download",), "moc": ("download",),
-    "physics": ("download",), "pose": ("download",), "texture": ("download", "decode"),
+    "physics": ("download",), "pose": ("download",), "texture": ("download", "decode", "reuse"),
     "shader": ("download", "runtime-wait"), "motion": ("download", "reuse"),
 }
 

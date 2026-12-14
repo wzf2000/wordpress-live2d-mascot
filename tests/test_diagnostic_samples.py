@@ -313,6 +313,18 @@ def resource_trace():
 
 
 class ResourceTimingTests(unittest.TestCase):
+    def test_cached_atlas_reuse_is_not_a_download(self):
+        trace = resource_trace()
+        row = trace['events'][0]
+        row.update(operation='reuse',bodyBytes=None)
+        trace['events'] = [row]
+        summary = SAMPLES.resource_summary({'resources':trace})
+        self.assertEqual(summary['bodyBytes'],0)
+        self.assertEqual(summary['categories'][0]['operation'],'reuse')
+        row['bodyBytes']=1
+        with self.assertRaises(ValueError):
+            SAMPLES.resource_summary({'resources':trace})
+
     def test_optional_old_reports_and_parallel_summary(self):
         self.assertEqual(SAMPLES.resource_summary({}), {"available": False})
         summary = SAMPLES.resource_summary({"resources": resource_trace()})

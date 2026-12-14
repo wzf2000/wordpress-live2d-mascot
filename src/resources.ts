@@ -139,6 +139,7 @@ export function resource(
   type: BodyType = 'bytes',
   span?: ResourceSpan,
   budgetMs = MAX_DOWNLOAD_MS,
+  variant?: 'preview' | 'full',
 ) {
   let bodyBytes: number | null = null;
   return bounded(async (overall) => {
@@ -150,7 +151,10 @@ export function resource(
         const raw = await bounded(async (request, progress) => {
           let response: Response;
           try {
-            response = await fetch(url, { signal: request, credentials: 'omit' });
+            response = await fetch(url, {
+              signal: request, credentials: 'omit',
+              ...(variant ? {mode: 'same-origin' as const, redirect: 'error' as const} : {}),
+            });
           } catch {
             checkSignal(request);
             throw new ResourceError('network', "Network connection failed. Check your connection and retry.");
@@ -180,7 +184,7 @@ export function resource(
         return type === 'text' ? new TextDecoder().decode(raw as ArrayBuffer) : raw;
       } catch (error) {
         checkSignal(overall);
-        if (attempt || !(error instanceof ResourceError) ||
+        if (variant === 'preview' || attempt || !(error instanceof ResourceError) ||
             !(transient || error.code === 'timeout' || error.code === 'network')) throw error;
         await retryDelay(overall);
       }
@@ -247,6 +251,73 @@ export async function textureResource(url: string, signal: AbortSignal, span?: R
     }
     throw error;
   }
+}
+
+// The source is the exact model reference, never a user-supplied URL. Both
+// optional files must be siblings of model3 on this site, with immutable names.
+export type TexturePreview = { source: string; file: string; full?: string };
+export function texturePlan(root: string, files: string[], options: any): TexturePreview | null {
+  const hint = options.texturePreview;
+  if (!hint || options.captureAllowed === true || files.length !== 1 ||
+      typeof hint.source !== 'string' || hint.source !== files[0] || !hint.source.endsWith('.png') ||
+      !/^[A-Za-z0-9_./-]+$/.test(hint.source) || hint.source.split('/').some((s: string) => !s || s === '.' || s === '..') ||
+      typeof hint.file !== 'string' || !/^preview-[0-9a-f]{16}\.webp$/.test(hint.file) ||
+      (hint.full !== undefined && (typeof hint.full !== 'string' || !/^full-[0-9a-f]{16}\.webp$/.test(hint.full)))) return null;
+  try {
+    const base = new URL(root, location.href);
+    if (base.origin !== location.origin || !/^https?:$/.test(base.protocol) ||
+        base.username || base.password || base.search || base.hash || !base.pathname.endsWith('/')) return null;
+  } catch { return null; }
+  return {source: files[0], file: hint.file, full: hint.full};
+}
+
+type Trace = (kind: string, stage: string, ordinal?: number) => ResourceSpan | undefined;
+
+async function readTexture(url: string, signal: AbortSignal, trace?: Trace, variant?: 'preview' | 'full') {
+  const span = trace?.('texture', 'download');
+  const blob = variant
+    ? await resource(url, signal, 'blob', span, variant === 'preview' ? 30000 : MAX_DOWNLOAD_MS, variant) as Blob
+    : await textureResource(url, signal, span);
+  return decodeImage(blob, signal, trace?.('texture', 'decode', span?.ordinal));
+}
+
+async function cachedTexture(url: string, signal: AbortSignal) {
+  // A cache miss must never put the HD body in competition with the first frame.
+  const req = new Request(url, {cache: 'only-if-cached', mode: 'same-origin', redirect: 'error', credentials: 'omit'});
+  if (req.cache !== 'only-if-cached') return null;
+  return bounded(async s => {
+    const response = await fetch(req, {signal: s});
+    if (response.status !== 200) return null;
+    const blob = await readBody(response, 'blob', s, () => {}) as Blob;
+    return decodeImage(blob, s);
+  }, signal, 500);
+}
+
+export async function firstTexture(root: string, file: string, plan: TexturePreview | null, signal: AbortSignal, trace?: Trace) {
+  if (plan) {
+    // Users upgrading from an older release may already have the original PNG.
+    for (const name of plan.full ? [plan.full, file] : [file]) {
+      try {
+        const cached = await cachedTexture(root + name, signal);
+        if (!cached) continue;
+        trace?.('texture', 'reuse')?.finish();
+        return { image: cached, preview: false };
+      } catch { checkSignal(signal); }
+    }
+    try {
+      const image = await readTexture(root + plan.file, signal, trace, 'preview');
+      return {image, preview: true};
+    } catch { checkSignal(signal); }
+  }
+  return {image: await readTexture(root + file, signal, trace), preview: false};
+}
+
+export async function fullTexture(root: string, plan: TexturePreview, signal: AbortSignal) {
+  if (plan.full) {
+    try { return await readTexture(root + plan.full, signal, undefined, 'full'); }
+    catch { checkSignal(signal); }
+  }
+  return readTexture(root + plan.source, signal);
 }
 export function uploadTexture(
   gl: WebGLRenderingContext | WebGL2RenderingContext,
@@ -336,19 +407,15 @@ export async function loadIndexedTextures(
     trace?: (kind: string, stage: string, ordinal?: number) => any;
     onBind?: (index: number, texture: WebGLTexture) => void;
     target?: (WebGLTexture | undefined)[];
+    first?: HTMLImageElement;
   } = {},
 ): Promise<WebGLTexture[]> {
   const textures: (WebGLTexture | undefined)[] = callbacks.target || new Array(files.length);
   textures.length = files.length;
   await Promise.all(
     files.map(async (file, index) => {
-      const span = callbacks.trace?.('texture', 'download');
-      const blob = await textureResource(root + file, signal, span);
-      const img = await decodeImage(
-        blob,
-        signal,
-        callbacks.trace?.('texture', 'decode', span?.ordinal),
-      );
+      const img = index === 0 && callbacks.first
+        ? callbacks.first : await readTexture(root + file, signal, callbacks.trace);
       checkSignal(signal);
       const t = uploadTexture(gl, img, signal);
       textures[index] = t;

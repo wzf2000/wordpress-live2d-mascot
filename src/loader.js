@@ -3007,6 +3007,7 @@ import { resource } from './resources';
     });
     window.WZFHaruStatus = () => ({
       ready: !!engine,
+      textureQuality: engine?.textureQuality?.() ?? (engine ? 'full' : null),
       loading,
       failed,
       accepted,

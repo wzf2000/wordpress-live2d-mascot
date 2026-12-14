@@ -2,15 +2,15 @@
 
 [文档首页](index.md) · [常见问题](TROUBLESHOOTING.md) · [English setup](DISTRIBUTION.md#administrator-setup)
 
-适用于 3.14.2。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
+适用于 3.14.3。需要 PHP 8.2+、ZipArchive、可写的 WordPress uploads 和支持 WebGL 的浏览器。首次安装需管理员自行取得并导入指定 Core 与有权使用的模型。
 
 ## 1. 下载并安装插件
 
-[**下载 WordPress 安装包：wordpress-live2d-mascot-3.14.2.zip**](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.2/wordpress-live2d-mascot-3.14.2.zip)
+[**下载 WordPress 安装包：wordpress-live2d-mascot-3.14.3.zip**](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.3/wordpress-live2d-mascot-3.14.3.zip)
 
 在后台打开 **插件 → 安装插件 → 上传插件**，上传此 ZIP，安装并启用。在站点或网络后台插件列表的操作区，以及本插件说明区，可通过 **设置** 直达资源配置（仅对具备设置权限的管理员显示），也可通过 **文档／反馈** 打开项目说明与 issue 页面。安装包的顶层目录为 `live2d-show/`。
 
-发行页中的 `*-source.zip` 和 GitHub 自动提供的 **Source code** 用于开发；后台安装请选上面的完整安装附件。可用发行页的 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.2/SHA256SUMS) 核对下载。
+发行页中的 `*-source.zip` 和 GitHub 自动提供的 **Source code** 用于开发；后台安装请选上面的完整安装附件。可用发行页的 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.3/SHA256SUMS) 核对下载。
 
 ## 2. 导入自己取得的 Core
 
@@ -90,5 +90,7 @@ uploads 中仅写固定哈希 Core JS 和数据白名单，并生成 Apache/IIS 
 ## 升级与迁移
 
 正常升级保留 uploads 中的 Core、模型、缩略图、角色配置和用户偏好。升级前备份数据库与 `uploads/wzf-mascot/`；迁移站点时两者都要迁移。停用插件也保留资源，角色回收站不执行永久文件删除。
+
+升级到 3.14.3 无需重新导出或导入模型，也无需手动修改数据库。单贴图角色会并行下载模型文件和贴图。若站点需要先显示小尺寸贴图，再换成高清贴图，可由维护者另行[配置渐进式贴图](DEVELOPMENT.md#可选的渐进式贴图)。插件不会自动生成这些文件，原模型 ZIP 的要求保持不变。
 
 更多管理操作见[常见问题与维护](TROUBLESHOOTING.md)，台词与手机设置见[互动指南](INTERACTIONS.md)。
