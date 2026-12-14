@@ -190,10 +190,23 @@ class Mascot extends CubismUserModel {
     )
       throw new ResourceError('webgl', "This character requires WebGL 2. Choose another character or browser.", 'webgl');
   }
+  private async startupBytes(category: string, file: string) {
+    try {
+      return await bytes(this.root + file, this.abort.signal, this.trace(category, 'download'));
+    } catch (error) {
+      // Parallel requests share a phase, but a failed transfer owns its category.
+      if (error instanceof ResourceError && error.category === 'resource') error.category = category;
+      throw error;
+    }
+  }
   async init() {
     const signal = this.abort.signal;
     this.phase('model');
-    const raw = await bytes(this.root + (this.options.file || 'Haru.model3.json'), signal, this.trace('model', 'download'));
+    const [raw, cat] = await Promise.all([
+      this.startupBytes('model', this.options.file || 'Haru.model3.json'),
+      this.startupBytes('catalog', 'catalog.json'),
+    ]);
+    checkSignal(signal);
     const json = jsonResource(raw);
     const refs = json?.FileReferences;
     if (
@@ -207,7 +220,6 @@ class Mascot extends CubismUserModel {
     }
     this.settings = new CubismModelSettingJson(raw, raw.byteLength);
     this.phase('catalog');
-    const cat = await bytes(this.root + 'catalog.json', signal, this.trace('catalog', 'download'));
     this.catalog = jsonResource(cat);
     if (
       !this.catalog ||
@@ -222,7 +234,14 @@ class Mascot extends CubismUserModel {
       throw new ResourceError('invalid', "Character motion catalog is invalid. Choose another character.");
     }
     this.phase('moc');
-    this.loadModel(await bytes(this.root + json.FileReferences.Moc, signal, this.trace('moc', 'download')), true);
+    // Fetch bytes concurrently. Only touch SDK state after all of them arrive.
+    const [moc, physics, pose] = await Promise.all([
+      this.startupBytes('moc', refs.Moc),
+      refs.Physics ? this.startupBytes('physics', refs.Physics) : undefined,
+      refs.Pose ? this.startupBytes('pose', refs.Pose) : undefined,
+    ]);
+    checkSignal(signal);
+    this.loadModel(moc, true);
     if (!this.getModel()) throw new Error("Model validation failed");
     const model=this.getModel();
     const gazeIds=new Set(['ParamAngleX','ParamAngleY','ParamAngleZ','ParamBodyAngleX','ParamEyeBallX','ParamEyeBallY']);
@@ -268,13 +287,12 @@ class Mascot extends CubismUserModel {
       const drawableIndex=model.getDrawableIndex(drawable);
       if (typeof name==='string' && name && drawableIndex>=0 && model.getDrawableVertexCount(drawableIndex)>0 && !this.hitAreas.some((area)=>area.name===name)) this.hitAreas.push({name,drawable});
     }
-    for (const [key, fn] of [
-      ['Physics', 'loadPhysics'],
-      ['Pose', 'loadPose'],
+    for (const [category, fn, b] of [
+      ['physics', 'loadPhysics', physics],
+      ['pose', 'loadPose', pose],
     ] as const) {
-      if (!json.FileReferences[key]) continue;
-      this.phase(key.toLowerCase());
-      const b = await bytes(this.root + json.FileReferences[key], signal, this.trace(key.toLowerCase(), 'download'));
+      if (!b) continue;
+      this.phase(category);
       jsonResource(b);
       this[fn](b, b.byteLength);
     }
@@ -291,6 +309,7 @@ class Mascot extends CubismUserModel {
       onBind: (index, t) => renderer.bindTexture(index, t),
       target: this.textures,
     });
+    checkSignal(signal);
     this.phase('shader');
     const shaderManager = CubismShaderManager_WebGL.getInstance();
     let shader = shaderManager.getShader(this.gl);
@@ -366,29 +385,26 @@ class Mascot extends CubismUserModel {
       };
       this.shaderInFlight = true;
       shader.generateShaders();
-      try {
-        await bounded(async (waitSignal) => {
-          while (!shader._isShaderLoaded) {
-            checkSignal(waitSignal);
-            if (shaderError) throw shaderError;
-            if (!shader._isShaderLoading && !shader._isShaderLoaded) {
-              throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
-            }
-            await new Promise((resolve) => setTimeout(resolve, 20));
+      // Only destroy() releases an interrupted compile. A late rejection after
+      // cancellation must not delete the next character's shader manager.
+      await bounded(async (waitSignal) => {
+        while (!shader._isShaderLoaded) {
+          checkSignal(waitSignal);
+          if (shaderError) throw shaderError;
+          if (!shader._isShaderLoading && !shader._isShaderLoaded) {
+            throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
           }
-        }, signal, undefined, this.trace('shader', 'runtime-wait'));
-        checkSignal(signal);
-        if (!allShaderProgramsReady(shader))
-          throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
-        this.shaderInFlight = false;
-      } catch (error) {
-        CubismShaderManager_WebGL.deleteInstance();
-        this.shaderInFlight = false;
-        throw error;
-      }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }, signal, 45000, this.trace('shader', 'runtime-wait'));
+      checkSignal(signal);
+      if (!allShaderProgramsReady(shader))
+        throw new ResourceError('invalid', "The rendering program is invalid; this character cannot be displayed.");
+      this.shaderInFlight = false;
     }
     this.phase('motion');
     await this.asset('motion', this.idle);
+    checkSignal(signal);
     this.getModel().saveParameters();
     this.setInitialized(true);
     this.phase('ready');
@@ -695,7 +711,7 @@ class Mascot extends CubismUserModel {
         instance.abort.abort(
           new ResourceError('timeout', "Character initialization timed out. Try again.", instance.stage),
         ),
-      60000,
+      360000,
     );
     try {
       await instance.init();

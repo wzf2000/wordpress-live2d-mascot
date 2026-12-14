@@ -1,3 +1,5 @@
+import { resource } from './resources';
+
 (() => {
   'use strict';
   const el = document.getElementById('wzf-live2d-config');
@@ -47,19 +49,11 @@
     const url = catalogSource(config.catalogUrl);
     if (!url) return false;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
     try {
-      const response = await fetch(url, {
-        credentials: 'omit',
-        signal: controller.signal,
-      });
-      if (!response.ok) return false;
-      const catalog = await response.json();
-      return mergeCatalog(catalog);
+      const text = await resource(url, controller.signal, 'text', undefined, 45000);
+      return mergeCatalog(JSON.parse(text));
     } catch {
       return false;
-    } finally {
-      clearTimeout(timer);
     }
   };
   const t = (message, ...values) => {
@@ -2037,59 +2031,14 @@
       const executing = scriptExecutions.get(src);
       if (executing) return waitForScript(executing, signal, observe?.(category, 'runtime-wait'));
       const span = observe?.(category, 'download');
-      let bodyBytes = 0;
-      const controller = new AbortController();
-      const abort = () => controller.abort(cancelled());
-      signal.addEventListener('abort', abort, { once: true });
-      const timer = setTimeout(
-        () =>
-          controller.abort(
-            Object.assign(new Error(t("Runtime loading timed out. Try again.")), {
-              name: 'ResourceError',
-              code: 'timeout',
-            }),
-          ),
-        15000,
-      );
       let source;
       try {
-        source = await new Promise((resolve, reject) => {
-          const aborted = () => reject(controller.signal.reason);
-          controller.signal.addEventListener('abort', aborted, { once: true });
-          (async () => {
-            const response = await fetch(src, {
-              signal: controller.signal,
-              credentials: 'omit',
-            });
-            if (!response.ok)
-              throw Object.assign(
-                new Error(
-                  response.status === 404
-                    ? t("The runtime component is missing. Try again later.")
-                    : t("Runtime download failed. Try again later."),
-                ),
-                { name: 'ResourceError', code: 'http' },
-              );
-            if (!span) return response.text();
-            const raw = await response.arrayBuffer();
-            bodyBytes = raw.byteLength;
-            return new TextDecoder().decode(raw);
-          })()
-            .then(resolve, reject)
-            .finally(() => controller.signal.removeEventListener('abort', aborted));
-        });
+        source = await resource(src, signal, 'text', span, 75000);
         checkSignal(signal);
-        span?.finish(undefined, bodyBytes);
       } catch (error) {
-        const normalized = signal.aborted ? cancelled() : controller.signal.aborted ? controller.signal.reason :
-          error?.name === 'ResourceError' ? error : Object.assign(new Error(t("Runtime download failed. Check your connection and retry.")), {
-            name: 'ResourceError', code: 'network',
-          });
-        span?.finish(normalized);
-        throw normalized;
-      } finally {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', abort);
+        if (signal.aborted) throw cancelled();
+        if (error?.name === 'ResourceError') error.category = category;
+        throw error;
       }
       // Another caller may have finished downloading while we awaited the body.
       if (exists()) return;

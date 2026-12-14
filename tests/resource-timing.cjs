@@ -17,6 +17,18 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
  const timers=new Map();let sequence=0;
  global.setTimeout=(fn,ms)=>{const id=++sequence;timers.set(id,{fn,ms});return id;};
  global.clearTimeout=id=>timers.delete(id);
+ const findTimer=ms=>[...timers.entries()].find(([,v])=>v.ms===ms);
+ const fire=async ms=>{
+  await flush();
+  const timer=findTimer(ms);
+  assert(timer,'No pending '+ms+' ms timer');
+  timers.delete(timer[0]);timer[1].fn();await flush();
+ };
+ const exhaustRetry=async (promise, predicate)=>{
+  const rejected=assert.rejects(promise,predicate);
+  await fire(400);await rejected;
+  assert.equal(timers.size,0);
+ };
  const expire=()=>{const pending=[...timers.values()];timers.clear();for(const {fn} of pending)fn();};
  try {
   assert.equal(RESOURCE_TIMEOUT_MS,15000);
@@ -30,9 +42,9 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
   assert.equal(hanging.events.length,0,'HTTP headers do not settle body timing');expire();await rejected;
   assert.deepEqual(hanging.events,[{code:'timeout',bodyBytes:null}]);body.resolve(new ArrayBuffer(25));await flush();assert.equal(hanging.events.length,1);checks++;
   global.fetch=async()=>new Response('bad',{status:503});const http=trace(4);
-  await assert.rejects(resource('http',signal,'bytes',http.span),e=>e.code==='http');assert.deepEqual(http.events,[{code:'http',bodyBytes:null}]);checks++;
+  await exhaustRetry(resource('http',signal,'bytes',http.span),e=>e.code==='http');assert.deepEqual(http.events,[{code:'http',bodyBytes:null}]);checks++;
   global.fetch=async()=>{throw Error('private url/token');};const network=trace(5);
-  await assert.rejects(resource('network',signal,'bytes',network.span),e=>e.code==='network');assert.deepEqual(network.events,[{code:'network',bodyBytes:null}]);checks++;
+  await exhaustRetry(resource('network',signal,'bytes',network.span),e=>e.code==='network');assert.deepEqual(network.events,[{code:'network',bodyBytes:null}]);checks++;
   global.fetch=async()=>new Response(new Uint8Array([0xff,0x61]));const text=trace(6);
   assert.equal(await resource('text',signal,'text',text.span),'\ufffda');assert.equal(text.events[0].bodyBytes,2,'count raw body bytes, not UTF-8 re-encoding');checks++;
   let image;global.Image=class{constructor(){image=this;}set src(value){this.source=value;}};
@@ -45,12 +57,63 @@ const trace=ordinal=>{const events=[];return {events,span:{ordinal,finish:(error
   const getter=trace(10);assert.equal(await bounded(async()=>42,signal,15000,getter.span,()=>{throw Error('bad metric getter');}),42);assert.deepEqual(getter.events,[{code:null,bodyBytes:null}]);checks++;
   const safe = code => error => error.name === 'ResourceError' && error.code === code && !/private|vendor|https:/.test(error.message);
   global.fetch=async()=>{throw Error('https://private/token');};
-  await assert.rejects(textureResource('private',signal),safe('texture-download'));checks++;
+  await exhaustRetry(textureResource('private',signal),safe('texture-download'));checks++;
   global.fetch=async()=>new Response('missing',{status:404});
   await assert.rejects(textureResource('private',signal),error=>safe('texture-download')(error)&&error.message.includes('missing'));checks++;
   global.fetch=async()=>new Response('busy',{status:503});
-  await assert.rejects(textureResource('private',signal),error=>safe('texture-download')(error)&&error.message.includes('Retry later'));checks++;
+  await exhaustRetry(textureResource('busy',signal),error=>safe('texture-download')(error)&&error.message.includes('Retry later'));checks++;
   const bad=decodeImage(new Blob(['bad']),signal);const badRejected=assert.rejects(bad,safe('texture-decode'));await flush();image.onerror();await badRejected;checks++;
+  // Advance the idle timer without waiting minutes of wall time. A flowing body
+  // may outlast the old 15 s deadline but can never reset the absolute timer.
+  {
+    let stream, calls=0;
+    global.fetch=async(_,opts)=>{
+      calls++;assert.equal(opts.credentials,'omit');
+      return new Response(new ReadableStream({start(c){stream=c;}}));
+    };
+    const obs=trace(20), download=resource('stream',signal,'text',obs.span);
+    await flush();
+    const hard=findTimer(240000)[0], idle=findTimer(15000)[0];
+    stream.enqueue(new Uint8Array(0));await flush();assert.equal(findTimer(15000)[0],idle);
+    stream.enqueue(Uint8Array.of(0xe4));await flush();
+    assert.notEqual(findTimer(15000)[0],idle);assert.equal(findTimer(240000)[0],hard);
+    stream.enqueue(Uint8Array.of(0xb8,0xad));stream.close();
+    assert.equal(await download,'中');assert.equal(calls,1);
+    assert.deepEqual(obs.events,[{code:null,bodyBytes:3}]);assert.equal(timers.size,0);checks++;
+    const slow=resource('endless',signal,'bytes');await flush();
+    stream.enqueue(Uint8Array.of(1));await flush();
+    const hardStop=assert.rejects(slow,e=>e.code==='timeout');
+    await fire(240000);await hardStop;assert.equal(timers.size,0);assert.equal(calls,2);checks++;
+    const retry=trace(21), next=resource('idle',signal,'blob',retry.span);
+    await flush();stream.enqueue(Uint8Array.of(0));await flush();
+    await fire(15000);await fire(400);assert.equal(calls,4);
+    stream.enqueue(Uint8Array.of(7,3));stream.close();
+    assert.deepEqual([...new Uint8Array(await (await next).arrayBuffer())],[7,3]);
+    assert.deepEqual(retry.events,[{code:null,bodyBytes:2}]);assert.equal(timers.size,0);checks++;
+  }
+  {
+    let count=0;
+    global.fetch=async()=>{count++;return new Response('busy',{status:503});};
+    const stop=new AbortController(), span=trace(22);
+    const p=assert.rejects(resource('cancel',stop.signal,'bytes',span.span),e=>e.name==='AbortError');
+    await flush();assert(findTimer(400));stop.abort();await p;
+    assert.equal(count,1);assert.equal(timers.size,0);
+    assert.deepEqual(span.events,[{code:'cancelled',bodyBytes:null}]);checks++;
+    for(const status of [403,404,429,503]){
+      count=0;
+      global.fetch=async()=>{count++;return new Response('no',{status,headers:status===503?{'Retry-After':'10'}:{}});};
+      await assert.rejects(resource('no-retry',signal),e=>e.code==='http');
+      assert.equal(count,1);assert.equal(timers.size,0);
+    }
+    checks++;
+    count=0;global.fetch=async()=>++count===1?new Response('unavailable',{status:502}):new Response('loaded');
+    const success=resource('temporary',signal,'text');await fire(400);
+    assert.equal(await success,'loaded');assert.equal(count,2);assert.equal(timers.size,0);checks++;
+    count=0;
+    global.fetch=async()=>{count++;return new Response(new ReadableStream({start(c){c.error(Error('interrupted'));}}));};
+    await exhaustRetry(resource('broken-stream',signal),e=>e.code==='network');
+    assert.equal(count,2);checks++;
+  }
   const makeGL=(mode='ok')=>{
     const calls={created:0,deleted:0,uploaded:0,errors:0};let lost=mode==='lost';
     const gl={NO_ERROR:0,MAX_TEXTURE_SIZE:1,TEXTURE_2D:2,

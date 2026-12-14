@@ -1,6 +1,6 @@
 # 角色互动与偏好指南
 
-适用于 3.14.1。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
+适用于 3.14.2。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
 
 [文档首页](index.md) · [安装指南](INSTALL.md) · [排障与维护](TROUBLESHOOTING.md)
 
@@ -14,6 +14,8 @@
 4. 展开 **更多互动与设置** 调整台词、布局和可选功能；需要安静阅读时随时收起。
 
 加载时，按钮旁会显示“正在准备运行库”“正在读取角色”或“正在准备画面”；可点击 **取消加载** 停止本次加载，再按需重试。这些提示只说明当前阶段。贴图下载、解码、尺寸超出设备能力或上传失败时会分别提示；可重试、换角或收起。换角失败时会尝试恢复原角色；成功恢复后仍保留失败提示，“重新加载”会重试刚才失败的角色。
+
+如果下载较慢但仍有进度，可以继续等待。遇到短暂的网络故障时，插件最多自动重试一次。点击 **取消加载** 可结束等待，已取消的请求不会自动重试。管理员可查看[下载与超时排查](TROUBLESHOOTING.md#下载与超时排查)。
 
 浏览器拒绝保存显示、手机显示或条款选择时，按钮旁会持续提示“本次选择仅在当前页面生效；刷新后可能需要重新选择”。当前页仍可继续使用，加载完成不会清除这条提示。
 
@@ -178,6 +180,8 @@ Occasional chatter is off by default and stays local to this browser. It needs a
 ## Loading and recovery (English)
 
 During loading, the controls show the current stage: preparing runtime, reading character, or preparing display. Select **Cancel loading** to stop the current attempt and retry when needed.
+
+When the browser can report download progress, a slow transfer can run longer than 15 seconds. The plugin retries a temporary network error at most once. Cancelling stops the wait and prevents another automatic attempt.
 
 Under **More interactions and settings**, **Restore natural state** returns to idle and the default expression, clears the speech bubble, and cancels pending presets, greetings, welcome and same-page commands. Cancelled work cannot play or update feedback later. Display, dialogue and chatter choices stay as selected. The action is unavailable while hidden, loading or suspended for reading.
 

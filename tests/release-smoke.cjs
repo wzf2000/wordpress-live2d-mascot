@@ -18,7 +18,8 @@ let loader = shipped;
 if (shipped.startsWith('/* src/loader.js ')) {
   const split = shipped.indexOf('\n');
   loader = fs.readFileSync(path.resolve(__dirname,'../src/loader.js'),'utf8');
-  assert.equal(shipped.slice(0,split), '/* src/loader.js '+hash(loader)+'; compiled JS '+hash(shipped.slice(split+1))+' */');
+  const resources = fs.readFileSync(path.resolve(__dirname,'../src/resources.ts'));
+  assert.equal(shipped.slice(0,split), '/* src/loader.js '+hash(loader)+'; src/resources.ts '+hash(resources)+'; compiled JS '+hash(shipped.slice(split+1))+' */');
 }
 const translate = (message, ...values) => message.replace(/%([1-9]\d*)\$s/g, (match, index) => String(values[Number(index) - 1] ?? match));
 const reader = loader.slice(loader.indexOf('const readFavorites ='), loader.indexOf('let favorites ='));
