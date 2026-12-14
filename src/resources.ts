@@ -280,10 +280,27 @@ export async function loadIndexedTextures(
 
 export function allShaderProgramsReady(shader: any): boolean {
   const sets = shader?._shaderSets;
-  return (
-    !!shader?._isShaderLoaded &&
-    Array.isArray(sets) &&
-    sets.length > 0 &&
-    sets.every((entry: any) => !!entry?.shaderProgram)
-  );
+  if (!shader?._isShaderLoaded || !Array.isArray(sets) || sets.length === 0) return false;
+  const blendMap = shader._blendShaderSetMap;
+  if (blendMap instanceof Map) {
+    if (blendMap.size === 0 || sets.length < 11) return false;
+    for (let i = 0; i < 11; i++) {
+      if (!sets[i]?.shaderProgram) return false;
+    }
+    for (const base of blendMap.values()) {
+      if (
+        typeof base !== 'number' ||
+        !sets[base]?.shaderProgram ||
+        !sets[base + 1]?.shaderProgram ||
+        !sets[base + 2]?.shaderProgram
+      ) {
+        return false;
+      }
+    }
+    for (const entry of sets) {
+      if (entry && entry.shaderProgram !== undefined && !entry.shaderProgram) return false;
+    }
+    return true;
+  }
+  return sets.every((entry: any) => !!entry?.shaderProgram);
 }

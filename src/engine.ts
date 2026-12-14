@@ -292,21 +292,32 @@ class Mascot extends CubismUserModel {
       target: this.textures,
     });
     this.phase('shader');
-    let shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
+    const shaderManager = CubismShaderManager_WebGL.getInstance();
+    let shader = shaderManager.getShader(this.gl);
     const shaderReady =
+      !!shader &&
       allShaderProgramsReady(shader) &&
       (shader as any)._shaderPath === this.shaderRoot &&
       !this.gl.isContextLost();
     if (shaderReady) {
       this.trace('shader', 'reuse')?.finish();
     } else {
+      const configuredPath = (shader as any)?._shaderPath;
+      const defaultPath = (shader as any)?._defaultShaderPath;
+      const stalePath =
+        !!configuredPath &&
+        configuredPath !== this.shaderRoot &&
+        configuredPath !== defaultPath;
       if (
+        !shader ||
         this.gl.isContextLost() ||
         (!shader._isShaderLoaded && !shader._isShaderLoading && shader._shaderSets.length) ||
-        ((shader as any)._shaderPath && (shader as any)._shaderPath !== this.shaderRoot)
+        stalePath
       ) {
         CubismShaderManager_WebGL.deleteInstance();
-        shader = CubismShaderManager_WebGL.getInstance().getShader(this.gl);
+        const freshManager = CubismShaderManager_WebGL.getInstance();
+        freshManager.setGlContext(this.gl);
+        shader = freshManager.getShader(this.gl);
       }
       shader.setShaderPath(this.shaderRoot);
       // Fixed SDK Web 5 R5 integration: intercept its private loader and register hooks
