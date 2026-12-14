@@ -139,7 +139,7 @@ export function resource(
   type: BodyType = 'bytes',
   span?: ResourceSpan,
   budgetMs = MAX_DOWNLOAD_MS,
-  variant?: 'preview' | 'full',
+  variant?: 'preview' | 'full' | 'poster',
 ) {
   let bodyBytes: number | null = null;
   return bounded(async (overall) => {
@@ -153,6 +153,7 @@ export function resource(
           try {
             response = await fetch(url, {
               signal: request, credentials: 'omit',
+              ...(variant === 'poster' ? {priority: 'high' as const} : {}),
               ...(variant ? {mode: 'same-origin' as const, redirect: 'error' as const} : {}),
             });
           } catch {
@@ -184,7 +185,7 @@ export function resource(
         return type === 'text' ? new TextDecoder().decode(raw as ArrayBuffer) : raw;
       } catch (error) {
         checkSignal(overall);
-        if (variant === 'preview' || attempt || !(error instanceof ResourceError) ||
+        if (variant === 'preview' || variant === 'poster' || attempt || !(error instanceof ResourceError) ||
             !(transient || error.code === 'timeout' || error.code === 'network')) throw error;
         await retryDelay(overall);
       }

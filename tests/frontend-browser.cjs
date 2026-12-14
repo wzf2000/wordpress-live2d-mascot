@@ -956,7 +956,152 @@ if (output) fs.mkdirSync(output, { recursive: true });
         await wait(p, { ready: true, failed: false });
       } finally { await isolated.close(); }
     });
-    await context.close(); report.complete = checks.length === 36;
+    const posterCase = (name, test) => run(name, async () => {
+      const isolated = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+      try {
+        await isolated.route('**/*', route => {
+          if (route.request().url().startsWith(fixture.origin + '/')) return route.continue();
+          externalRequests.push(new URL(route.request().url()).protocol);
+          return route.abort();
+        });
+        const p = await isolated.newPage();
+        p.setDefaultTimeout(7000);
+        p.on('pageerror', error => errors.push(error.message));
+        const requests = [];
+        p.on('request', request => { if (request.url().endsWith('.webp')) requests.push(request); });
+        await test(p, p.locator('#wzf-haru-character img.wzf-haru-idle-poster'), requests);
+      } finally { await isolated.close(); }
+    });
+    const acceptPoster = async p => {
+      await p.locator('.wzfl-mascot-toggle').click();
+      await p.getByRole('button', { name: /^Accept terms/ }).click();
+    };
+    const releaseCreate = p => p.evaluate(() => window.__mascotFixture.pendingCreates.shift()());
+    const waitForDraw = p => p.waitForFunction(() => window.WZFHaruStatus().frames > 0 && !window.WZFHaruStatus().posterVisible);
+    await posterCase('idle poster obeys consent and stays aligned through runtime, creation and the first drawn frame', async (p, image, requests) => {
+      await p.addInitScript(() => localStorage.setItem('wzf-mascot-layouts', JSON.stringify({alpha:{position:'left',size:210}})));
+      await loadPage(p, '?poster=1&dialogue=1&externalCatalog=1');
+      await p.evaluate(() => { document.cookie='synthetic=not-sent'; Object.assign(window.__mascotFixture,{holdCreate:true,noFrames:true}); });
+      await p.locator('.wzfl-mascot-toggle').click();
+      await p.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.equal(requests.length,0);
+      let releaseCore;
+      const gate = new Promise(resolve => { releaseCore=resolve; });
+      await p.route('**/synthetic/core.js', async route => { await gate; await route.continue(); });
+      const canvas = p.locator('#wzf-haru-character canvas');
+      const touch = p.locator('.wzf-haru-touch');
+      const bubble = p.locator('.wzf-haru-bubble');
+      try {
+        await acceptPoster(p);
+        await wait(p,{posterVisible:true,loading:true,ready:false});
+        assert.equal(await p.evaluate(()=>!!window.Live2DCubismCore),false);
+        assert.equal(requests.length,1);
+        assert.equal((await requests[0].allHeaders()).cookie,undefined);
+        assert.deepEqual(await image.evaluate(el=>[el.complete,el.naturalWidth,el.naturalHeight,getComputedStyle(el).pointerEvents]),[true,20,30,'none']);
+        assert.equal(await canvas.isVisible(),false);
+        assert.equal(await touch.isVisible(),false);
+        assert.equal(await bubble.isVisible(),false);
+        assert.equal(await p.locator('.wzf-haru-drag-handle').isVisible(),false);
+        assert.equal(await p.getByRole('button',{name:'Cancel loading',exact:true}).isVisible(),true);
+        await p.setViewportSize({width:1200,height:760});
+        await p.waitForFunction(()=>window.innerHeight===760);
+      } finally { releaseCore(); }
+      await p.waitForFunction(()=>window.__mascotFixture.pendingCreates.length===1);
+      assert.equal(await image.isVisible(),true);
+      assert.equal(requests.length,1,'The model phase must reuse the initial poster');
+      await releaseCreate(p);
+      await wait(p,{posterVisible:true,ready:true,paused:false,frames:0});
+      const bounds = await image.boundingBox();
+      assert(bounds && bounds.x<100 && bounds.width===210 && bounds.height===315);
+      assert.equal(await canvas.isVisible(),false);
+      assert.equal(await bubble.isVisible(),false);
+      assert.equal(await touch.isVisible(),false);
+      await p.evaluate(()=>{window.__mascotFixture.noFrames=false;});
+      await waitForDraw(p);
+      assert.equal(await image.count(),0);
+      assert.deepEqual(await canvas.boundingBox(),bounds);
+      assert.equal(await touch.isVisible(),true);
+      await bubble.waitFor({state:'visible'});
+    });
+    await posterCase('cancelling a visible poster and releasing the old candidate cannot replace the retry', async (p, image) => {
+      await loadPage(p,'?poster=1');
+      await p.evaluate(()=>{window.__mascotFixture.holdCreate=true;});
+      await acceptPoster(p);
+      await wait(p,{posterVisible:true,loading:true});
+      await p.waitForFunction(()=>window.__mascotFixture.pendingCreates.length===1);
+      await p.getByRole('button',{name:'Cancel loading',exact:true}).click();
+      await wait(p,{posterVisible:false,wanted:false,loading:false});
+      assert.equal(await image.count(),0);
+      await p.evaluate(()=>{window.__mascotFixture.noFrames=true;window.__mascotFixture.holdCreate=true;});
+      await p.locator('.wzfl-mascot-toggle').click();
+      await p.waitForFunction(()=>window.__mascotFixture.pendingCreates.length===2);
+      await wait(p,{posterVisible:true});
+      await releaseCreate(p);
+      await p.waitForFunction(()=>window.__mascotFixture.events.some(e=>e.type==='destroy'));
+      assert.equal(await image.isVisible(),true);
+      await releaseCreate(p);
+      await wait(p,{posterVisible:true,frames:0,paused:false});
+      await suspend(p,'poster-test',true);
+      await wait(p,{posterVisible:false,paused:true,suspended:true});
+      assert.equal(await p.locator('#wzf-haru-character').isVisible(),false);
+      await p.evaluate(()=>{window.__mascotFixture.noFrames=false;});
+      await suspend(p,'poster-test',false);
+      await waitForDraw(p);
+    });
+    await posterCase('a late idle poster never delays the model or covers a drawn frame', async (p, image, requests) => {
+      await loadPage(p,'?poster=1');
+      await p.evaluate(() => {
+        window.__mascotFixture.holdCreate=true;
+        const original = window.fetch;
+        const gate = new Promise(resolve=>{window.__mascotFixture.releasePoster=resolve;});
+        window.fetch=async (...args)=>{
+          const response=await original(...args);
+          if (response.url.endsWith('.webp')) {
+            window.__mascotFixture.posterWaiting=true;
+            await gate;
+            window.__mascotFixture.latePosterReturned=true;
+          }
+          return response;
+        };
+      });
+      await acceptPoster(p);
+      await p.waitForFunction(()=>window.__mascotFixture.posterWaiting && window.__mascotFixture.pendingCreates.length===1);
+      await releaseCreate(p); await waitForDraw(p);
+      assert.equal(requests.length,1);
+      const before=(await status(p)).frames;
+      await p.evaluate(()=>window.__mascotFixture.releasePoster());
+      await p.waitForFunction(frame=>window.__mascotFixture.latePosterReturned && window.WZFHaruStatus().frames>frame+2,before);
+      assert.equal((await status(p)).posterVisible,false);
+      assert.equal(await image.count(),0);
+      assert.equal(await p.locator('#wzf-haru-character canvas').isVisible(),true);
+    });
+    await posterCase('invalid and unavailable posters never prevent display or request another origin', async (p,image,requests) => {
+      await p.addInitScript(()=>localStorage.removeItem('wzfl-mascot'));
+      for (const mode of ['external','traversal','landscape','broken','missing']) {
+        const invalid = mode==='external'||mode==='traversal';
+        const before=requests.length;
+        if(mode==='broken'||mode==='missing') {
+          await p.route('**/*.webp', route=>route.fulfill({status:mode==='broken'?200:404,contentType:'image/webp',body:'not a WebP'}),{times:1});
+        }
+        await loadPage(p,'?poster='+(mode==='broken'||mode==='missing'?'1':mode));
+        await p.evaluate(()=>{window.__mascotFixture.holdCreate=true;});
+        if (!(await status(p)).accepted) await acceptPoster(p); else await p.locator('.wzfl-mascot-toggle').click();
+        await p.waitForFunction(()=>window.__mascotFixture.pendingCreates.length===1);
+        assert.equal(requests.length-before, invalid?0:1, mode);
+        assert.equal(await image.isVisible(),false);
+        await releaseCreate(p); await waitForDraw(p);
+        assert.equal((await status(p)).failed,false);
+      }
+      // Reject an otherwise valid filename on a foreign character root. Fail
+      // Core locally so the unrelated synthetic engine cannot fetch that root.
+      const before=requests.length;
+      await p.route('**/synthetic/core.js',route=>route.fulfill({status:404,body:'missing'}));
+      await loadPage(p,'?poster=externalRoot');
+      await p.locator('.wzfl-mascot-toggle').click();
+      await wait(p,{failed:true,loading:false,posterVisible:false});
+      assert.equal(requests.length,before);
+    });
+    await context.close(); report.complete = checks.length === 40;
     assert.equal(report.complete, true);
   } catch (error) {
     report.failure = String(error.message); throw error;

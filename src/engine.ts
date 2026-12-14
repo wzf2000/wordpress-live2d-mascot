@@ -654,7 +654,8 @@ class Mascot extends CubismUserModel {
       this.frame = requestAnimationFrame((next) => this.tick(next));
       return;
     }
-    const dt = Math.min((t - this.time) / 1000, 0.1);
+    // Match the exported idle still independently of display refresh rate.
+    const dt = !this.frames && this.options.onFirstFrame ? 1 / 30 : Math.min((t - this.time) / 1000, 0.1);
     this.time = t;
     try {
       const renderStart = performance.now();
@@ -697,6 +698,9 @@ class Mascot extends CubismUserModel {
       this.getRenderer().drawModel(this.shaderRoot);
       this.copyCaptureFrame();
       this.frames++;
+      if (this.frames === 1 && typeof this.options.onFirstFrame === 'function') {
+        try { this.options.onFirstFrame(); } catch { /* optional host cleanup */ }
+      }
       if (!this.upgrade) this.quality = 'full';
       else this.requestFull();
       const cost = performance.now() - renderStart;

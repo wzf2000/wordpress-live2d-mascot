@@ -1,6 +1,6 @@
 # 使用文档
 
-**3.14.3** 支持单贴图角色并行下载模型和贴图。单贴图角色可由站点[配置渐进式贴图](DEVELOPMENT.md#可选的渐进式贴图)，先显示预览，高清贴图就绪后自动替换。遇到画面一直模糊的情况，见[贴图清晰度排查](TROUBLESHOOTING.md#贴图清晰度排查)。位置设置见[移动、停靠和复位](INTERACTIONS.md#移动停靠和复位)。第一次使用从安装指南开始；旧版本请查看对应 Release 源码中的文档。
+**3.14.4** 支持为角色[配置待机占位图](DEVELOPMENT.md#可选的待机占位图)。这张静态图只在模型加载时显示，不响应点击。模型绘出第一帧后即可在原位互动。若画面一直不动，见[待机占位图排查](TROUBLESHOOTING.md#待机占位图排查)。位置设置见[移动、停靠和复位](INTERACTIONS.md#移动停靠和复位)。第一次使用从安装指南开始；旧版本请查看对应 Release 源码中的文档。
 
 已有的贴图错误提示、手动恢复和 **更多 → 常用互动** 继续可用：按角色选择最多三个入口，只保存在当前浏览器。其余预设仍可从更多区使用，支持取消修改和恢复默认。已有的加载取消、恢复自然状态、后台试播与资源管理保持。使用方法见[互动与偏好指南](INTERACTIONS.md#配置快捷互动)，加载问题见[常见问题与维护](TROUBLESHOOTING.md#贴图错误)。
 
@@ -16,8 +16,8 @@
 
 ## English entry points
 
-The plugin interface supports **en_US / zh_CN**. Version **3.14.3** loads single-atlas models and their textures in parallel. Sites can supply an optional low-resolution preview for eligible single-texture characters. The original PNG remains available as a fallback. No re-export, reimport or manual database changes are required for a normal upgrade. Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.3/wordpress-live2d-mascot-3.14.3.zip) to install or upgrade while retaining settings and imported resources. Administrators obtain Core and models separately; installation packages contain neither. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
+The plugin interface supports **en_US / zh_CN**. Version **3.14.4** adds optional per-character idle posters. After consent, a static image can appear while the character loads. It gives way to the live model in the same position once the first frame has been drawn. No reimport or manual database changes are required for a normal upgrade. Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.4/wordpress-live2d-mascot-3.14.4.zip) to install or upgrade while retaining settings and imported resources. Administrators obtain Core and models separately; installation packages contain neither. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
 
 ## 项目入口
 
-[项目首页](../README.md) · [下载 3.14.3](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.3) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)
+[项目首页](../README.md) · [下载 3.14.4](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.4) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)

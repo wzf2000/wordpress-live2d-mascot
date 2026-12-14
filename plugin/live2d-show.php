@@ -3,7 +3,7 @@
 Plugin Name: WordPress Live2D Mascot
 Plugin URI: https://github.com/wzf2000/wordpress-live2d-mascot
 Description: 为 WordPress 提供看板娘互动；管理员自行导入有权使用的 Core 与模型，插件不附带这些资源。
-Version: 3.14.3
+Version: 3.14.4
 Author: wzf2000
 Author URI: https://github.com/wzf2000
 License: GPL-2.0-or-later
@@ -14,7 +14,7 @@ Domain Path: /languages
 Requires PHP: 8.2
 */
 if (!defined('ABSPATH')) exit;
-const L2D_MASCOT_VERSION = '3.14.3';
+const L2D_MASCOT_VERSION = '3.14.4';
 const L2D_MASCOT_CATALOG_GRACE_SECONDS = 900;
 const L2D_MASCOT_CATALOG_KEEP_RECENT = 3;
 const L2D_MASCOT_CATALOG_INDEX_OPTION = 'live2d_mascot_catalog_index_v1';
@@ -200,6 +200,22 @@ function l2d_mascot_texture_preview($hint): ?array {
     }
     return $preview;
 }
+// A poster belongs to one idle pose. Layout size and dock position can vary,
+// but the model-space scale and translation must match the captured frame.
+function l2d_mascot_idle_poster($hint, array $character): ?string {
+    if (!is_array($hint) || array_diff(array_keys($hint), ['file','idle','renderScale','renderX','renderY'])) return null;
+    $file = $hint['file'] ?? null;
+    if (!is_string($file) || !preg_match('/\Aidle-[0-9a-f]{16}\.webp\z/D', $file) ||
+        !is_string($hint['idle'] ?? null) || $hint['idle'] !== $character['idle']) return null;
+    foreach (['renderScale'=>1, 'renderX'=>0, 'renderY'=>0] as $key=>$default) {
+        $expected = array_key_exists($key, $hint) ? $hint[$key] : $default;
+        $actual = array_key_exists($key, $character) ? $character[$key] : $default;
+        if ((!is_int($expected) && !is_float($expected)) || !is_finite($expected) ||
+            (!is_int($actual) && !is_float($actual)) || !is_finite($actual) ||
+            ($key === 'renderScale' && $expected <= 0) || (float)$expected !== (float)$actual) return null;
+    }
+    return $file;
+}
 function wzf_mascot_frontend_payload($resources): ?array {
     if (!is_array($resources) || !is_array($resources['core'] ?? null) || empty($resources['core']) || empty($resources['characters']) || !is_array($resources['characters'])) return null;
     $available = array_filter($resources['characters'], function($c) { return is_array($c) && wzf_mascot_character_status($c) === 'active'; });
@@ -212,6 +228,7 @@ function wzf_mascot_frontend_payload($resources): ?array {
         $characters = [];
         $index_entries = [];
         $previews = is_array($resources['texturePreviews'] ?? null) ? $resources['texturePreviews'] : [];
+        $posters = is_array($resources['idlePosters'] ?? null) ? $resources['idlePosters'] : [];
         foreach ($available as $id=>$c) {
             try { $root = wzf_mascot_character_display_check($id, $c, $uploads); }
             catch (Throwable $e) { continue; }
@@ -221,7 +238,11 @@ function wzf_mascot_frontend_payload($resources): ?array {
             unset($c['presetWarnings'], $c['hitWarnings']);
             $c['hitBindings'] = wzf_mascot_hit_bindings($c['hitBindings'] ?? []);
             $c['captureAllowed'] = ($c['captureAllowed'] ?? false) === true;
-            unset($c['texturePreview']);
+            unset($c['texturePreview'], $c['idlePoster']);
+            if ($posters && $c['root'] === $root . '/' && isset($posters[$c['root']])) {
+                $poster = l2d_mascot_idle_poster($posters[$c['root']], $c);
+                if ($poster !== null) $c['idlePoster'] = $poster;
+            }
             // A same-ID model replacement has a new root and must not inherit the old preview.
             if ($previews && !$c['captureAllowed'] && $c['root'] === $root . '/' && isset($previews[$c['root']])) {
                 $hint = l2d_mascot_texture_preview($previews[$c['root']]);
@@ -414,7 +435,7 @@ function wzf_haru_output() {
     }
     // This flag exposes only an optional local tool, never server data or authority.
     // Logged-in HTML must bypass shared page caches (WordPress's normal contract).
-    $config=['version'=>'3.14.3','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
+    $config=['version'=>'3.14.4','diagnosticsAllowed'=>current_user_can('manage_options') === true,'accountEndpoint'=>admin_url('admin-ajax.php'),'mobileEnabled'=>$data['mobileEnabled'],'termsVersion'=>$data['termsVersion']];
     if ($catalog_url !== null) {
         $config['catalogUrl'] = $catalog_url;
     } else {
