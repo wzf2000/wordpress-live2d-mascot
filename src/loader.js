@@ -1,4 +1,4 @@
-import { resource } from './resources';
+import { resource, decodeImage } from './resources';
 
 (() => {
   'use strict';
@@ -1732,8 +1732,55 @@ import { resource } from './resources';
       !pageHidden &&
       !suspensions.size;
     const allowed = () => permitted() && !failed;
+    // The optional still belongs to the load attempt, not the engine. It may
+    // finish before Core loads, after we have switched characters, or not at all.
+    let poster = null;
+    const clearPoster = () => {
+      const item = poster;
+      if (!item) return;
+      poster = null;
+      item.controller.abort();
+      item.image?.remove();
+      host?.classList.remove('wzf-haru-show-poster');
+    };
+    const startPoster = (id, signal) => {
+      if (poster?.id === id && poster.signal === signal) return;
+      clearPoster();
+      const { root, idlePoster } = characters[id];
+      if (!allowed() || signal.aborted || typeof idlePoster !== 'string' ||
+          !/^idle-[0-9a-f]{16}\.webp$/.test(idlePoster) || typeof root !== 'string' || !root.endsWith('/')) return;
+      const base = catalogSource(root);
+      if (!base || new URL(base).search || new URL(base).hash) return;
+      const url = new URL(idlePoster, base).href;
+      const controller = new AbortController();
+      const item = poster = { id, signal, controller, image: null, welcome: false };
+      const current = () => poster === item && !signal.aborted && allowed() && active === id;
+      // An optional image must not delay the engine, block recovery, or issue
+      // automatic retries. Decode off-DOM before exposing the shared host.
+      void (async () => {
+        try {
+          const blob = await resource(url, controller.signal, 'blob', undefined, 30000, 'poster');
+          if (poster !== item || blob.type.split(';')[0] !== 'image/webp') return;
+          const image = await decodeImage(blob, controller.signal);
+          if (!current() || !loading || image.naturalWidth * 3 !== image.naturalHeight * 2) return;
+          ensureHost();
+          image.alt = '';
+          image.draggable = false;
+          image.className = 'wzf-haru-idle-poster';
+          image.setAttribute('aria-hidden', 'true');
+          item.image = image;
+          host.classList.add('wzf-haru-show-poster');
+          host.append(image);
+          host.hidden = false;
+          host.querySelector('button').hidden = true;
+          layout();
+        } catch { /* The original loading and retry path remains available. */ }
+      })();
+    };
     const paint = () => {
       const run = allowed(), recovery = permitted() && failed, focusedBefore = document.activeElement;
+      if (!run) clearPoster();
+      const still = !!poster?.image;
       syncIdle();
       chatButton.hidden = !engine || failed || !idleLines().length;
       chatButton.disabled = dialogueMode === 'silent' || !run || !engine || loading || preview;
@@ -1781,7 +1828,7 @@ import { resource } from './resources';
       button.setAttribute('aria-pressed', String(displayWanted() && accepted));
       button.setAttribute('aria-busy', String(loading));
       if (panelOpen && !desktop.matches) endDrag();
-      dragHandle.hidden = !(run && engine && !loading && !(panelOpen && !desktop.matches));
+      dragHandle.hidden = still || !(run && engine && !loading && !(panelOpen && !desktop.matches));
       panel.hidden = !(permitted() && panelOpen);
       syncThumbnail();
       panelToggle.hidden = !(run && (engine || (loading && panelOpen))) && !recovery;
@@ -1810,13 +1857,13 @@ import { resource } from './resources';
       pointerStatus.textContent=supported.hitAreas.length?t("Model hit areas available: %1$s",supported.hitAreas.join(', ')):t("No model hit areas; normal greeting is used.");
       if (!run || loading || dragState || !gazeEnabled) engine?.resetGaze?.();
       if (host) {
-        host.hidden = !(run && engine && !loading);
+        host.hidden = !(run && (still || (engine && !loading)));
         const touch = host.querySelector('button');
         const hasBindings=Array.isArray(characters[active].hitBindings)&&characters[active].hitBindings.some((binding)=>supported.hitAreas.includes(binding?.area)&&livePresets.has(binding?.preset));
         touch.classList.toggle('wzf-haru-hit-enabled',hasBindings);
         const hasGreetings = hasBindings || !!characters[active].greetings?.length || (dialogueMode !== 'silent' && characters[active].dialogue?.click?.enabled === true);
-        touch.hidden = !hasGreetings;
-        touch.disabled = !hasGreetings || !run || !engine || loading;
+        touch.hidden = still || !hasGreetings;
+        touch.disabled = still || !hasGreetings || !run || !engine || loading;
       }
       play.disabled =
         stopMotion.disabled =
@@ -2094,6 +2141,7 @@ import { resource } from './resources';
     };
     const cancelLoad = () => {
       if (!loadController) return;
+      clearPoster();
       const cancelledRecovery = recoveryLoad?.attempt === loadAttempt && !engine ? recoveryLoad : null;
       recoveryLoad = null;
       welcomeConsumed = true;
@@ -2136,10 +2184,12 @@ import { resource } from './resources';
       loadError = '';
       state.textContent = t("Loading character…");
       paint();
+      if (!engine && active === id) startPoster(id, controller.signal);
       return { signal: controller.signal, attempt };
     };
     const finishLoad = (attempt) => {
       if (attempt !== loadAttempt) return;
+      if (!poster?.image || !engine || failed) clearPoster();
       loadController = null;
       recoveryLoad = null;
       loading = false;
@@ -2147,6 +2197,7 @@ import { resource } from './resources';
       paint();
     };
     const destroy = (preserveResourceOwner = false) => {
+      if (!preserveResourceOwner) clearPoster();
       cancelPNG();
       endDrag();
       cancelPreset();
@@ -2206,17 +2257,7 @@ import { resource } from './resources';
       }
       motion.value = characters[active].greetings?.[0] || characters[active].idle;
     };
-    const load = async (id, signal) => {
-      checkSignal(signal);
-      destroy(true);
-      active = id;
-      if (diagnosticsEnabled && currentLoad?.status === 'failed') diagnosticBegin(id, true);
-      diagnosticPhase('webgl');
-      if (diagnosticsEnabled) diagnosticReport.characterId = id;
-      readLayout();
-      syncCharacterOptions(id);
-      touchCount = 0;
-      nextTouch = 0;
+    const ensureHost = () => {
       if (!host) {
         host = make('div');
         host.id = 'wzf-haru-character';
@@ -2278,17 +2319,44 @@ import { resource } from './resources';
           paint();
         });
       }
+    };
+    const load = async (id, signal) => {
+      checkSignal(signal);
+      destroy(true);
+      active = id;
+      if (diagnosticsEnabled && currentLoad?.status === 'failed') diagnosticBegin(id, true);
+      diagnosticPhase('webgl');
+      if (diagnosticsEnabled) diagnosticReport.characterId = id;
+      readLayout();
+      syncCharacterOptions(id);
+      touchCount = 0;
+      nextTouch = 0;
+      ensureHost();
+      startPoster(id, signal);
+      host.hidden = !poster?.image;
       canvas.setAttribute('aria-label', t("%1$s mascot", characters[id].name));
       host
         .querySelector('button')
         .setAttribute('aria-label', t("Tap %1$s to greet", characters[id].name));
       layout();
       const owner = diagnosticsEnabled ? resourceOwner : null, attempt = loadAttempt, loadGeneration = generation;
+      const still = poster;
+      const onFirstFrame = () => {
+        if (!still || poster !== still || signal.aborted || attempt !== loadAttempt ||
+            loadGeneration !== generation || active !== id) return;
+        // Synchronously swap within the very animation frame that drew the
+        // model. Never reveal a cleared canvas or double the transparent edges.
+        clearPoster();
+        if (!allowed()) return;
+        paint();
+        if (still.welcome) scheduleWelcome();
+      };
       const candidate = await window.WZFHaruEngine.create(
         canvas,
         characters[id].root,
         config.shaders,
-        { ...characters[id], onDiagnosticStage: phase => { if (!signal.aborted && attempt === loadAttempt && loadGeneration === generation) diagnosticPhase(phase); },
+        { ...characters[id], onFirstFrame: still ? onFirstFrame : undefined,
+          onDiagnosticStage: phase => { if (!signal.aborted && attempt === loadAttempt && loadGeneration === generation) diagnosticPhase(phase); },
           ...(owner ? {onDiagnosticResource: owner.start} : {}) },
         signal,
       );
@@ -2335,7 +2403,10 @@ import { resource } from './resources';
         loadError = state.textContent = errorMessage(error);
       } finally {
         finishLoad(attempt);
-        if (attempt === loadAttempt && engine && !failed) scheduleWelcome();
+        if (attempt === loadAttempt && engine && !failed) {
+          if (poster?.image) poster.welcome = true;
+          else scheduleWelcome();
+        }
       }
     };
     const switchTo = async (id, isPreview) => {
@@ -2982,7 +3053,7 @@ import { resource } from './resources';
       apply();
     });
     document.addEventListener('pointermove',(event)=>{
-      if(!gazeEnabled || event.pointerType!=='mouse' || !matchMedia('(pointer: fine)').matches || !allowed() || loading || dragState || !engine || !capabilities().gazeParameters.length)return;
+      if(!gazeEnabled || event.pointerType!=='mouse' || !matchMedia('(pointer: fine)').matches || !allowed() || loading || poster?.image || dragState || !engine || !capabilities().gazeParameters.length)return;
       const box=canvas.getBoundingClientRect();
       if(box.width&&box.height)engine.setGaze?.((event.clientX-(box.left+box.width/2))/(box.width/2),((box.top+box.height/2)-event.clientY)/(box.height/2));
     },{passive:true});
@@ -3007,6 +3078,7 @@ import { resource } from './resources';
     });
     window.WZFHaruStatus = () => ({
       ready: !!engine,
+      posterVisible: !!poster?.image,
       textureQuality: engine?.textureQuality?.() ?? (engine ? 'full' : null),
       loading,
       failed,

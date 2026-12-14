@@ -30,13 +30,17 @@
       const cancelCapture=()=>{if(!capture)return false;const request=capture;capture=null;request.reject(new DOMException('Synthetic cancellation','AbortError'));return true;};
       const draw = () => {
         if (paused || disposed) return;
-        if (!fixture.noFrames) frames++;
+        if (fixture.noFrames) {
+          if (!fixture.freezeDrawing) timer = requestAnimationFrame(draw);
+          return;
+        }
         const context = canvas.getContext('2d');
         context.clearRect(0,0,canvas.width,canvas.height);
         context.fillStyle = '#edf4fa'; context.fillRect(15,15,canvas.width-30,canvas.height-30);
         context.fillStyle = '#203c54'; context.font = '22px sans-serif';
         context.fillText('Synthetic fixture', 15, 45);
         context.fillText(character.name, 15, 80);
+        if (++frames === 1) character.onFirstFrame?.();
         if(capture&&!capture.started){const request=capture;request.started=true;const finish=()=>canvas.toBlob((blob)=>{if(capture===request){capture=null;request.resolve(blob);}},'image/png');if(fixture.holdCapture)fixture.pendingCaptures.push(finish);else finish();}
         if (!fixture.freezeDrawing) timer = requestAnimationFrame(draw);
       };

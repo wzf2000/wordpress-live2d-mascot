@@ -4,6 +4,13 @@ const http = require('node:http');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin/haru-assets.json')));
+// Two tiny, solid-colour lossless WebPs (20x30 and 30x20). Exercise the
+// browser's real decode and aspect-ratio checks without shipping artwork.
+const idlePoster = 'idle-7d0c19e4884c94e5.webp';
+const syntheticPosters = new Map([
+  [idlePoster, 'UklGRh4AAABXRUJQVlA4TBEAAAAvE0AHAAdQ4bZ2v/+BiOh/AAA='],
+  ['idle-9819726b830c302b.webp', 'UklGRh4AAABXRUJQVlA4TBEAAAAvHcAEAAdQ4bZ2v/+BiOh/AAA='],
+]);
 
 async function startFixture(options = {}) {
   const requests = [];
@@ -23,6 +30,15 @@ async function startFixture(options = {}) {
         snapToEdge: url.searchParams.get('snap') !== '0',
         mobileEnabled: url.searchParams.get('mobile') === '1', mobilePauseOnInput: true, accountEndpoint:'/account',
         characters: { alpha: character('alpha'), beta: character('beta') } };
+      const poster = url.searchParams.get('poster');
+      if (poster === '1') config.characters.alpha.idlePoster = idlePoster;
+      if (poster === 'landscape') config.characters.alpha.idlePoster = 'idle-9819726b830c302b.webp';
+      if (poster === 'external') config.characters.alpha.idlePoster = 'https://other.invalid/' + idlePoster;
+      if (poster === 'traversal') config.characters.alpha.idlePoster = '../' + idlePoster;
+      if (poster === 'externalRoot') {
+        config.characters.alpha.idlePoster = idlePoster;
+        config.characters.alpha.root = 'https://other.invalid/synthetic/resources/alpha/';
+      }
       if (url.searchParams.get('dialogue') === '1') for (const [id, c] of Object.entries(config.characters)) {
         c.greetings = [];
         c.dialogue = Object.fromEntries(['welcome','click','return','morning','afternoon','evening'].map((event) => [event, {enabled:true,cooldown:15,lines:[id + ' <literal> ' + event]}]));
@@ -69,6 +85,10 @@ async function startFixture(options = {}) {
     if (url.pathname === '/assets/' + manifest.css) return send('text/css', fs.readFileSync(path.join(root, 'plugin', manifest.css)));
     if (url.pathname === '/synthetic/core.js') return send('text/javascript', '/* Synthetic marker, not Cubism Core. */ window.Live2DCubismCore={syntheticOnly:true};');
     if (url.pathname === '/synthetic/engine.js') return send('text/javascript', fs.readFileSync(path.join(__dirname, 'synthetic-engine.js')));
+    if (url.pathname.startsWith('/synthetic/resources/alpha/')) {
+      const encoded = syntheticPosters.get(url.pathname.slice('/synthetic/resources/alpha/'.length));
+      if (encoded) return send('image/webp', Buffer.from(encoded, 'base64'));
+    }
     if (/^\/synthetic\/resources\/(alpha|beta)\/catalog\.json$/.test(url.pathname)) return send('application/json', JSON.stringify({ motions: [{id:'idle',label:'Idle fixture'},{id:'wave',label:'Wave fixture'},{id:'intro',label:'Welcome fixture'}], expressions: [{id:'smile',label:'Smile fixture'}] }));
     if (/^\/synthetic\/resources\/(alpha|beta)\/(fixture\.model3|motion\/(idle|wave|intro)|expression\/smile)\.json$/.test(url.pathname)) return send('application/json', '{"syntheticOnly":true}');
     if (url.pathname === '/terms') return send('text/plain', 'Synthetic fixture terms only. No resource rights are granted.');

@@ -1406,6 +1406,86 @@ class ImporterTests(unittest.TestCase):
         echo json_encode(['leaked'=>$leaked]);""")
         self.assertEqual(report,{'leaked':[]})
 
+    def test_idle_poster_matches_pose_only_on_frontend_and_invalidates_catalog(self):
+        report=self.php(self.texture_preview_setup()+"""
+        $entry=&$cfg['characters']['legacy_character'];
+        $entry['idlePoster']='idle-ffffffffffffffff.webp';
+        $entry['renderY']=-0.15;
+        $poster=['file'=>'idle-0123456789abcdef.webp','idle'=>$entry['idle'],'renderScale'=>1.1,'renderX'=>0.0,'renderY'=>-0.15];
+        $plain=wzf_mascot_catalog_refresh($cfg);
+        $old=front_character($cfg);
+        $cfg['texturePreviews']=[$root=>$hint];
+        wzf_mascot_catalog_refresh($cfg);
+        $cfg['idlePosters']=[$root=>$poster];
+        $locale=wzf_mascot_catalog_locale();
+        $stale=l2d_mascot_catalog_index_lookup($cfg,$locale);
+        $new=wzf_mascot_catalog_refresh($cfg);
+        $catalog=json_decode(file_get_contents($u['path'].'/'.basename($new)),true);
+        $hit=l2d_mascot_catalog_index_lookup($cfg,$locale);
+        $admin=wzf_mascot_preview_plan($cfg,'legacy_character',wzf_mascot_config_version($cfg),'{"character":{"size":210}}');
+        $withdraw=$cfg;
+        unset($withdraw['idlePosters']);
+        $withdrawStale=l2d_mascot_catalog_index_lookup($withdraw,$locale);
+        $withdrawUrl=wzf_mascot_catalog_refresh($withdraw);
+        $entry['size']=240; $entry['offset']=0;
+        $resized=front_character($cfg);
+        unset($entry);
+        $options[WZF_MASCOT_OPTION]=$cfg;
+        wzf_mascot_replace_resource("""+json.dumps(str(self.fixture()))+""",'legacy_character',wzf_mascot_config_version($cfg),true);
+        $replaced=get_option(WZF_MASCOT_OPTION);
+        echo json_encode(['old'=>$old,'catalog'=>$catalog,'hit'=>$hit['catalogUrl']===$new,'stale'=>$stale,
+            'admin'=>$admin['options'],'resized'=>$resized,'withdrawStale'=>$withdrawStale,'withdrawn'=>front_character($withdraw),
+            'rotated'=>$plain!==$new && $withdrawUrl!==$new,'rootChanged'=>$root!==$replaced['characters']['legacy_character']['root'],
+            'replaced'=>front_character($replaced)]);""")
+        self.assertTrue(report['hit'] and report['rotated'] and report['rootChanged'],report)
+        self.assertIsNone(report['stale'])
+        self.assertIsNone(report['withdrawStale'])
+        self.assertNotIn('idlePosters',report['catalog'])
+        entry=report['catalog']['characters']['legacy_character']
+        self.assertEqual(entry['idlePoster'],'idle-0123456789abcdef.webp')
+        self.assertEqual(entry['texturePreview']['file'],'preview-0123456789abcdef.webp')
+        self.assertEqual(report['resized']['idlePoster'],entry['idlePoster'])
+        for k in ('old','admin','withdrawn','replaced'):
+            self.assertNotIn('idlePoster',report[k],k)
+
+    def test_idle_poster_rejects_stale_transforms_and_untrusted_paths(self):
+        report=self.php(self.texture_preview_setup()+"""
+        $id='legacy_character';
+        $cfg['characters'][$id]['idlePoster']='idle-ffffffffffffffff.webp';
+        unset($cfg['characters'][$id]['renderScale']);
+        $poster=['file'=>'idle-0123456789abcdef.webp','idle'=>'custom_idle'];
+        $cfg['idlePosters']=[$root=>$poster];
+        $defaults=front_character($cfg);
+        $cfg['characters'][$id]['renderScale']=1.0;
+        $cfg['characters'][$id]['renderX']=0;
+        $cfg['characters'][$id]['renderY']=0.0;
+        $explicit=front_character($cfg);
+        $leaked=[];
+        foreach (['idle'=>'01','renderScale'=>1.01,'renderX'=>-0.1,'renderY'=>0.1] as $key=>$value) {
+            $changed=$cfg;
+            $changed['characters'][$id][$key]=$value;
+            if (array_key_exists('idlePoster',front_character($changed))) $leaked[]=$key;
+        }
+        $invalid=[false,null,'text',[],['file'=>$poster['file']],$poster+['extra'=>'unused']];
+        foreach (['https://example.invalid/a.webp','../'.$poster['file'],'images/'.$poster['file'],$poster['file'].'?q=1',
+                  'idle-0123456789ABCDEF.webp','idle-0123456789abcdef0.webp','idle-0123456789abcde.webp',
+                  'idle-0123456789abcdef.png','preview-0123456789abcdef.webp',[],null] as $v)
+            $invalid[]=array_replace($poster,['file'=>$v]);
+        foreach (['renderScale','renderX','renderY'] as $key) {
+            foreach ([null,[],true,false,'0','1',NAN,INF,-INF] as $v) $invalid[]=$poster+[$key=>$v];
+        }
+        foreach ([null,false,0,[],'01'] as $v) $invalid[]=array_replace($poster,['idle'=>$v]);
+        $cfg['characters'][$id]['renderX']='0';
+        if (array_key_exists('idlePoster',front_character($cfg))) $leaked[]='string-transform';
+        unset($cfg['characters'][$id]['renderX']);
+        foreach (array_merge([null,false,'text',[$id=>$poster],[rtrim($root,'/')=>$poster]],
+                array_map(fn($v)=>[$root=>$v],$invalid)) as $i=>$map) {
+            $cfg['idlePosters']=$map;
+            if (array_key_exists('idlePoster',front_character($cfg))) $leaked[]=$i;
+        }
+        echo json_encode(['defaults'=>$defaults['idlePoster'],'explicit'=>$explicit['idlePoster'],'leaked'=>$leaked]);""")
+        self.assertEqual(report,{'defaults':'idle-0123456789abcdef.webp','explicit':'idle-0123456789abcdef.webp','leaked':[]})
+
     def test_frontend_payload_exports_sanitized_labels_and_thumbnail_save_returns_json_data(self):
         thumb = self.thumbnail_fixture(64, 64)
         report = self.php(self.settings_setup() + """

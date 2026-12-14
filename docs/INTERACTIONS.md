@@ -1,6 +1,6 @@
 # 角色互动与偏好指南
 
-适用于 3.14.3。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
+适用于 3.14.4。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
 
 [文档首页](index.md) · [安装指南](INSTALL.md) · [排障与维护](TROUBLESHOOTING.md)
 
@@ -14,6 +14,8 @@
 4. 展开 **更多互动与设置** 调整台词、布局和可选功能；需要安静阅读时随时收起。
 
 加载时，按钮旁会显示“正在准备运行库”“正在读取角色”或“正在准备画面”；可点击 **取消加载** 停止本次加载，再按需重试。这些提示只说明当前阶段。贴图下载、解码、尺寸超出设备能力或上传失败时会分别提示；可重试、换角或收起。换角失败时会尝试恢复原角色；成功恢复后仍保留失败提示，“重新加载”会重试刚才失败的角色。
+
+读者同意显示角色且页面允许显示时，加载期间可能先出现一张静态待机图。点击静态图不会触发角色动作。模型实际绘出第一帧后会在原位接替它。取消加载会清除静态图，图片缺失也不影响模型继续加载。
 
 站点为角色配置了预览贴图时，角色出现后可能先略显模糊，等高清贴图准备好就会自动变清晰。可以照常互动。再次访问时，浏览器可能直接使用已缓存的高清贴图。画面一直模糊时可查看[贴图清晰度排查](TROUBLESHOOTING.md#贴图清晰度排查)。
 
@@ -182,6 +184,8 @@ Occasional chatter is off by default and stays local to this browser. It needs a
 ## Loading and recovery (English)
 
 During loading, the controls show the current stage: preparing runtime, reading character, or preparing display. Select **Cancel loading** to stop the current attempt and retry when needed.
+
+A site can provide a static idle poster for each character. It appears only while loading, after consent and when the mascot is allowed to show. The poster ignores clicks and disappears when loading is cancelled or the model draws its first frame. A missing poster does not prevent the model from loading.
 
 On sites that supply preview textures, a character may appear at a lower resolution first. You can interact while the full texture loads. A return visit may use a cached full texture immediately. If the full texture fails to load, the preview stays visible. Pausing stops the background transfer. Resuming lets the current character try again.
 
