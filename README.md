@@ -5,7 +5,7 @@
 <p align="center"><strong>给 WordPress 添一位可切换、可互动，也懂得让出阅读空间的看板娘。</strong></p>
 <p align="center">Character previews · Local favorites · Reading-aware interaction</p>
 <p align="center">
-  <a href="https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.4">下载 3.14.4</a> ·
+  <a href="https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.5">下载 3.14.5</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="docs/index.md">使用文档</a> ·
   <a href="docs/TROUBLESHOOTING.md">常见问题</a> ·
@@ -16,7 +16,7 @@
 
 插件支持独立安装及 PageNest 明暗主题，后台、个人资料和前台控件提供中文与英文。**安装包不含 Cubism Core 或模型**；管理员需从官方或其他有权来源自行取得并导入资源。
 
-**3.14.4** 允许站点为单个角色配置[待机占位图](docs/DEVELOPMENT.md#可选的待机占位图)。读者同意显示角色后，加载期间可以先看到静态待机画面。模型绘出第一帧时，画面会在原位切换。完整变化见[发行说明](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.4)，操作步骤见[互动与偏好](docs/INTERACTIONS.md#配置快捷互动)。
+**3.14.5** 修复了小窗口中的两处遮挡。桌面气泡会避开 PageNest 页眉和 WordPress 管理栏。站点未开启移动端显示时，缩窄窗口会自动关闭尚未确认的条款对话框。重新打开互动面板时，键盘焦点回到可见的操作项。详见[发行说明](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.5)，操作步骤见[互动与偏好](docs/INTERACTIONS.md#日常操作)。
 
 ## 你能用它做什么
 
@@ -27,6 +27,7 @@
 - **阅读时留出空间。** 打开 PageNest 小说章节时，角色和浮动按钮会暂时收起，回到书架后沿用原显示偏好。支持的对话框、评论面板和后台页面也会暂停角色。
 - **按模型已有能力互动。** 可选轻柔视线跟随、已有命中区域绑定；站点工具可主动接入操作完成通知。
 - **偏好由读者选择。** 默认保存在本机；登录后可主动读取或保存账号的角色、收藏和布局，遇到冲突明确选择。
+- **加载时显示静态画面。** 站点可为单个角色配置[待机占位图](docs/DEVELOPMENT.md#可选的待机占位图)。读者同意显示后可在加载期间看到它，首帧绘出后画面原位切换。
 - **资源由管理员管理。** 支持角色配置、同 ID 更新、上一版回退、停用与回收站、可选缩略图，以及容量报告和本地诊断；配置私有恢复目录后，还可隔离和还原未引用的旧资源。
 - **按需开启更多体验。** 手机显示需管理员允许与读者单独开启；偶尔闲聊默认关闭；透明 PNG 需管理员逐角色核对许可后开启。
 
@@ -35,7 +36,7 @@
 
 ## 开始使用
 
-**[下载安装包：wordpress-live2d-mascot-3.14.4.zip](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.4/wordpress-live2d-mascot-3.14.4.zip)**
+**[下载安装包：wordpress-live2d-mascot-3.14.5.zip](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.5/wordpress-live2d-mascot-3.14.5.zip)**
 
 1. 在 WordPress 后台 **插件 → 安装插件 → 上传插件**，安装并启用上面的 ZIP。
 2. 打开 **设置 → Live2D Mascot**，从 [Live2D 官方 SDK 下载页](https://www.live2d.com/en/sdk/download/web/)自行取得 **Web 5 R5 Core**，上传 `live2dcubismcore.min.js` 并确认使用权。当前仅接受固定版本的已核验文件。
@@ -44,7 +45,7 @@
 
 首次导入默认不设置欢迎或招呼动作，可在 **角色管理 → 编辑** 中选择。完整步骤、资源限制和升级方法见[安装与资源准备](docs/INSTALL.md)。
 
-后台安装请使用完整插件 ZIP；`-source.zip` 与 GitHub 自动生成的 **Source code** 用于开发。可用发行附件 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.4/SHA256SUMS) 核对下载。
+后台安装请使用完整插件 ZIP；`-source.zip` 与 GitHub 自动生成的 **Source code** 用于开发。可用发行附件 [SHA256SUMS](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.5/SHA256SUMS) 核对下载。
 
 ## 使用条件
 

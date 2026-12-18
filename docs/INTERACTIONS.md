@@ -1,6 +1,6 @@
 # 角色互动与偏好指南
 
-适用于 3.14.4。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
+适用于 3.14.5。后台入口为 **设置 → Live2D Mascot → 选择角色**；前台显示角色后打开 **互动**。Core 与模型由管理员自行导入，资源说明见 [发行边界](DISTRIBUTION.md)。
 
 [文档首页](index.md) · [安装指南](INSTALL.md) · [排障与维护](TROUBLESHOOTING.md)
 
@@ -12,6 +12,8 @@
 2. 用 **招呼** 或快捷互动播放管理员配置的内容；动作和表情也可分别选择、停止或重置。
 3. 展开 **换个角色** 搜索、收藏和预览；点击 **使用这个角色** 后才保存选择，取消可返回原角色。
 4. 展开 **更多互动与设置** 调整台词、布局和可选功能；需要安静阅读时随时收起。
+
+如果滚到设置区底部后收起面板，再按 **互动** 打开，键盘焦点会回到可见的操作项。桌面上的台词气泡会避开同侧的 PageNest 吸顶页眉和 WordPress 管理栏，方便点击右上角的关闭按钮。
 
 加载时，按钮旁会显示“正在准备运行库”“正在读取角色”或“正在准备画面”；可点击 **取消加载** 停止本次加载，再按需重试。这些提示只说明当前阶段。贴图下载、解码、尺寸超出设备能力或上传失败时会分别提示；可重试、换角或收起。换角失败时会尝试恢复原角色；成功恢复后仍保留失败提示，“重新加载”会重试刚才失败的角色。
 
@@ -171,6 +173,8 @@ Occasional chatter is off by default and stays local to this browser. It needs a
 
 设置页“移动端显示”默认关闭，未配置也视为关闭。管理员允许后，手机浏览器仍须点击显示按钮、同意条款并单独开启；已有桌面显示偏好不会自动开启手机。收起只保存本设备类型的偏好，减少动画、账号显示权限、阅读暂停和后台标签限制始终有效。升级不自动打开移动端或改写原配置。
 
+站点未开启移动端显示时，如果在条款对话框打开期间把桌面窗口缩至 782 像素或更窄，对话框会关闭，插件不会记录同意。放宽窗口后可重新点击 **显示看板娘**。
+
 手机采用紧凑尺寸并标明实际像素大小，保留桌面位置／大小偏好；面板可滚动、按钮至少 44 像素并避让安全区。默认在外部输入框聚焦时暂停，可由管理员关闭该规则；插件自身搜索与选择控件不触发此暂停。输入结束后只有其他暂停原因也解除才会恢复。
 
 ## 闲聊动作池
@@ -182,6 +186,8 @@ Occasional chatter is off by default and stays local to this browser. It needs a
 互动模板 schema 1 的 idle 规则新增可选 `motionFiles` 路径列表，导出不携带模型专属动作 ID。默认只导入台词并保留本机动作池；勾选“同时替换快捷互动和闲聊动作”才按当前目录唯一文件路径映射，预览显示保留／替换及映射结果。旧模板缺少该字段时保留本机池；显式空列表可清空。缺失或歧义路径拒绝应用。资源同 ID 更新也按文件路径保留池，缺失项移除；回退恢复原资源对应的池并保留当前台词。
 
 ## Loading and recovery (English)
+
+Reopening **Interact** after scrolling through settings brings keyboard focus back to a visible control. Desktop speech bubbles keep the close button below the PageNest header and WordPress toolbar. When mobile display is off, shrinking the window to 782 pixels or less closes the consent dialog without saving a choice. Widen the window and select **Show mascot** to open it again.
 
 During loading, the controls show the current stage: preparing runtime, reading character, or preparing display. Select **Cancel loading** to stop the current attempt and retry when needed.
 
