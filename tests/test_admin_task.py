@@ -13,6 +13,37 @@ class AdminTaskTests(unittest.TestCase):
     def tearDown(self): self.helper.tearDown()
     def php(self, body): return self.helper.php(body)
 
+    def test_basedir_stops_at_the_allowed_root_and_still_rejects_links(self):
+        result = self.php(r"""
+        $dir = realpath(dirname(getenv('TEST_UPLOADS')));
+        $root = $dir . '/media';
+        mkdir($root); mkdir($root . '/inner'); mkdir($dir . '/media-old');
+        file_put_contents($root . '/inner/file', 'data');
+        symlink($root . '/inner', $root . '/alias');
+        symlink($root . '/absent', $root . '/dangling');
+        symlink($dir . '/media-old', $root . '/external');
+        symlink($root, $dir . '/alias-root');
+        $limits = $root . '/inner' . PATH_SEPARATOR . $root . '/' . PATH_SEPARATOR . $dir . '/alias-root';
+        if (ini_set('open_basedir', $limits) === false) throw new Exception('fixture');
+        $warnings = [];
+        $old = static function ($level, $text) use (&$warnings) { $warnings[] = $level; };
+        set_error_handler($old);
+        $allowed = [];
+        foreach ([$root, $root . '/inner/file', $root . '/new/child'] as $p) {
+            $allowed[] = wzf_mascot_no_links($p) === $p;
+        }
+        $denied = [];
+        foreach ([$root . '/alias/file', $root . '/alias/', $root . '/dangling', $root . '/external/x',
+                  $dir . '/alias-root/inner/file', $dir . '/media-old', $root . '/../media-old'] as $p) {
+            try { wzf_mascot_no_links($p); $denied[] = false; }
+            catch (RuntimeException $ex) { $denied[] = !str_contains($ex->getMessage(), $dir); }
+        }
+        $restored = set_error_handler($old) === $old;
+        restore_error_handler(); restore_error_handler();
+        echo json_encode([$allowed, $denied, $restored, $warnings, ini_get('open_basedir') === $limits]);
+        """)
+        self.assertEqual(result, [[True] * 3, [True] * 7, True, [], True])
+
     def abandoned(self):
         return """$options[WZF_MASCOT_OPTION]=['characters'=>[], 'retained'=>'original'];
         $task=wzf_mascot_task_begin('settings');
