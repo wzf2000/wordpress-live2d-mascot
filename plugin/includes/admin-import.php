@@ -19,13 +19,49 @@ function wzf_mascot_installed_reference($name) {
     wzf_mascot_path(str_replace(' ', '_', $name));
     return $name;
 }
-function wzf_mascot_no_links($path) {
-    $cursor = $path;
-    while ($cursor !== dirname($cursor)) {
-        if (is_link($cursor)) throw new RuntimeException(__('Resource paths must not use symbolic links.', 'live2d-show'));
-        $cursor = dirname($cursor);
+// Choose the outermost allowed tree using complete path components, not a prefix.
+// The allowed root itself must also be canonical: its parents may be off limits.
+function wzf_mascot_inspection_root($path, $limits) {
+    $root = null;
+    foreach (explode(PATH_SEPARATOR, $limits) as $entry) {
+        if ($entry === '') continue;
+        if ($entry[0] !== '/' || preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $entry)) {
+            $entry = realpath($entry);
+            if ($entry === false) continue;
+        }
+        $entry = rtrim(preg_replace('~/+~', '/', $entry), '/');
+        if (($path === $entry || str_starts_with($path, $entry . '/')) &&
+            ($root === null || strlen($entry) < strlen($root))) $root = $entry;
     }
-    return $path;
+    if ($root === '') $root = '/';
+    if ($root === null || realpath($root) !== $root) throw new RuntimeException(__('Resource path is invalid.', 'live2d-show'));
+    return $root;
+}
+function wzf_mascot_no_links($path) {
+    $limits = (string) ini_get('open_basedir');
+    $restricted = $limits !== '' && DIRECTORY_SEPARATOR === '/';
+    $root = null;
+    if ($restricted) {
+        // A denied link probe can warn and return false, just like an absent file.
+        // Reject the operation in that case and never expose server paths in notices.
+        set_error_handler(static function () { throw new RuntimeException(__('Resource path is invalid.', 'live2d-show')); }, E_WARNING);
+    }
+    try {
+        $cursor = $path;
+        if ($restricted) {
+            $cursor = rtrim(preg_replace('~/+~', '/', $path), '/');
+            if (preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $cursor)) throw new RuntimeException(__('Resource path is invalid.', 'live2d-show'));
+            $root = wzf_mascot_inspection_root($cursor, $limits);
+        }
+        while ($cursor !== dirname($cursor)) {
+            if (is_link($cursor)) throw new RuntimeException(__('Resource paths must not use symbolic links.', 'live2d-show'));
+            if ($cursor === $root) break;
+            $cursor = dirname($cursor);
+        }
+        return $path;
+    } finally {
+        if ($restricted) restore_error_handler();
+    }
 }
 function wzf_mascot_uploads($create = false) {
     $u = wp_upload_dir(null, $create);

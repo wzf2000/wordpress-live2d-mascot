@@ -1,6 +1,6 @@
 # 使用文档
 
-**3.14.5** 改善了小窗口中的阅读体验。重新打开互动面板时，键盘焦点回到可见的操作项。桌面气泡会避开 PageNest 页眉和 WordPress 管理栏。未启用移动端显示的站点会在窗口缩至 782 像素或更窄时关闭尚未确认的条款对话框。见[日常操作](INTERACTIONS.md#日常操作)。
+**3.14.6** 修复了启用 PHP 目录限制时反复出现的路径检查警告。服务器权限和现有资源保持原样。升级步骤见[安装指南](INSTALL.md)。
 
 站点可以为角色[配置待机占位图](DEVELOPMENT.md#可选的待机占位图)。这张静态图只在模型加载时显示，不响应点击。模型绘出第一帧后即可在原位互动。若画面一直不动，见[待机占位图排查](TROUBLESHOOTING.md#待机占位图排查)。位置设置见[移动、停靠和复位](INTERACTIONS.md#移动停靠和复位)。第一次使用从安装指南开始；旧版本请查看对应 Release 源码中的文档。
 
@@ -18,10 +18,10 @@
 
 ## English entry points
 
-The plugin interface supports **en_US / zh_CN**. In **3.14.5**, reopening **Interact** puts keyboard focus on a visible control. On desktop, speech bubbles stay below the PageNest header and WordPress toolbar. When mobile display is off, narrowing the window to 782 pixels or less dismisses the consent dialog without accepting the terms.
+The plugin interface supports **en_US / zh_CN**. Version **3.14.6** avoids probing parent directories outside the PHP open_basedir boundary. The plugin continues to reject symbolic links. Existing resources and server permissions stay in place.
 
-Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.5/wordpress-live2d-mascot-3.14.5.zip) to install or upgrade while retaining settings and imported resources. An upgrade requires no manual database changes. For a new installation, administrators supply Core and models separately. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
+Download the [WordPress installation ZIP](https://github.com/wzf2000/wordpress-live2d-mascot/releases/download/v3.14.6/wordpress-live2d-mascot-3.14.6.zip) to install or upgrade while retaining settings and imported resources. An upgrade requires no manual database changes. For a new installation, administrators supply Core and models separately. Start with [setup and licensing](DISTRIBUTION.md#administrator-setup), then see [interactions](INTERACTIONS.md#loading-and-recovery-english) or [physical-device sampling](DEVICE_SAMPLING.md).
 
 ## 项目入口
 
-[项目首页](../README.md) · [下载 3.14.5](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.5) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)
+[项目首页](../README.md) · [下载 3.14.6](https://github.com/wzf2000/wordpress-live2d-mascot/releases/tag/v3.14.6) · [反馈问题](https://github.com/wzf2000/wordpress-live2d-mascot/issues)
