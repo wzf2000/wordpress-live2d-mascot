@@ -1474,6 +1474,7 @@ import { resource, decodeImage } from './resources';
       // When space cannot fit both, text stays readable above the move handle.
       dragHandle.style.zIndex='898';
     };
+    let dialogueHeaderBottom = 0;
     const placeDialogue = () => {
       if (!bubble || bubble.hidden || !host) return;
       const bounds=movementBounds(), box=host.getBoundingClientRect(), scroll=bubble.scrollTop, focused=document.activeElement===bubble;
@@ -1487,10 +1488,17 @@ import { resource, decodeImage } from './resources';
         return;
       }
       moveDialogue(host);
-      bubble.style.maxHeight=Math.max(44,bounds.bottom-bounds.top-12)+'px';
-      const text=bubble.getBoundingClientRect();
-      const x=clamp(position==='right'?box.right-text.width:box.left,bounds.left,Math.max(bounds.left,bounds.right-text.width));
-      let y=clamp(box.top-text.height+30,bounds.top,Math.max(bounds.top,bounds.bottom-text.height));
+      const width = bubble.getBoundingClientRect().width;
+      const x = clamp(position === 'right' ? box.right - width : box.left, bounds.left, Math.max(bounds.left, bounds.right - width));
+      let top = bounds.top;
+      if (desktop.matches) {
+        // A short window can put the close button behind the sticky navigation.
+        dialogueHeaderBottom = topBarBottom(window.visualViewport?.offsetTop || 0, { left: x, right: x + width });
+        top = clamp(dialogueHeaderBottom + 6, bounds.top, Math.max(bounds.top, bounds.bottom - 56));
+      }
+      bubble.style.maxHeight = Math.max(44, bounds.bottom - top - 12) + 'px';
+      const text = bubble.getBoundingClientRect();
+      let y = clamp(box.top - text.height + 30, top, Math.max(top, bounds.bottom - text.height));
       if (!desktop.matches) {
         const dock=controlsDock.getBoundingClientRect(), available=dock.top-bounds.top-8;
         if (available>=44 && x<dock.right && x+text.width>dock.left && y<dock.bottom && y+text.height>dock.top) {
@@ -1580,23 +1588,22 @@ import { resource, decodeImage } from './resources';
       output.textContent = t("%1$s pixels", size);
     };
     const topObstructionSelector = '.pagenest-header,#wpadminbar';
-    const panelTopBoundary = (view) => {
-      const panelBox = panel.getBoundingClientRect();
+    const topBarBottom = (viewTop, target) => {
       const bars = [...document.querySelectorAll(topObstructionSelector)]
         .map((element) => ({ element, box: element.getBoundingClientRect(), css: getComputedStyle(element) }))
         .filter(({ element, box, css }) =>
-          element.getClientRects().length && box.height > 0 && box.bottom > view.top &&
-          box.right > panelBox.left && box.left < panelBox.right &&
+          element.getClientRects().length && box.height > 0 && box.bottom > viewTop &&
+          box.right > target.left && box.left < target.right &&
           ['fixed', 'sticky'].includes(css.position) &&
           css.visibility === 'visible' && Number(css.opacity) > 0,
         )
         .sort((a, b) => a.box.top - b.box.top);
-      let edge = view.top;
+      let edge = viewTop;
       for (const { box } of bars) {
-        // Only the contiguous stack at the viewport top obstructs the panel.
+        // Only the contiguous stack at the viewport top obstructs this surface.
         if (box.top <= edge + 1) edge = Math.max(edge, box.bottom);
       }
-      return edge + Math.max(16, view.safeTop);
+      return edge;
     };
     const layoutDock = () => {
       const view = visibleViewport();
@@ -1608,9 +1615,11 @@ import { resource, decodeImage } from './resources';
       }
       const dockBottom = Math.max(0, innerHeight-view.bottom)+Math.max(16,view.safeBottom);
       controlsDock.style.bottom = dockBottom+'px';
+      if (panel.hidden) return;
       const bottom = dockBottom+controlsDock.offsetHeight+8;
       panel.style.bottom = bottom+'px';
-      panel.style.maxHeight = Math.max(44,innerHeight-bottom-panelTopBoundary(view))+'px';
+      const top = topBarBottom(view.top, panel.getBoundingClientRect()) + Math.max(16, view.safeTop);
+      panel.style.maxHeight = Math.max(44,innerHeight-bottom-top)+'px';
     };
     const rememberLayout = () => {
       const row = layoutFields(position, size, snapOverride, anchor);
@@ -1842,7 +1851,6 @@ import { resource, decodeImage } from './resources';
       moreSettings.hidden = !engine || failed;
       presetControls.hidden = !engine || failed || !presetControls.children.length;
       panelToggle.setAttribute('aria-expanded', String(panelOpen));
-      layoutDock();
       const supported=capabilities();
       pointerSettings.hidden = !supported.gazeParameters.length && !supported.hitAreas.length;
       gazeLabel.hidden = !supported.gazeParameters.length;
@@ -1930,12 +1938,14 @@ import { resource, decodeImage } from './resources';
       paint();
       if (!panelOpen) focusPanelControl();
       if (panelOpen && !panel.hidden) {
+        // Enter at the first action, even after closing a scrolled settings panel.
+        panel.scrollTop = 0;
         if (failed) {
           characterSettings.open = true;
-          characterSelect.focus({ preventScroll: true });
+          characterSelect.focus();
         } else {
           const first = [greeting,chatButton,...presetControls.querySelectorAll('button')].find(element => !element.hidden && !element.disabled && element.getClientRects().length);
-          (first || characterSettings.querySelector('summary')).focus({preventScroll:true});
+          (first || characterSettings.querySelector('summary')).focus();
         }
       }
     };
@@ -2489,6 +2499,7 @@ import { resource, decodeImage } from './resources';
         desktop.matches ? (wanted ? 'shown' : 'hidden') : (mobileOptIn ? 'enabled' : 'disabled'));
     };
     agree.onclick = () => {
+      if (!consent.open || (!desktop.matches && config.mobileEnabled !== true)) return;
       accepted = true;
       savePersistentPreference('wzf-haru-terms', config.termsVersion);
       if (desktop.matches) wanted = true;
@@ -3013,9 +3024,16 @@ import { resource, decodeImage } from './resources';
     });
     document.addEventListener('focusout', () => setTimeout(syncMobileInput, 0));
     let dockFrame = 0;
+    const floatingDialogue = () => desktop.matches && bubble && !bubble.hidden;
     const scheduleDockLayout = () => {
-      if (dockFrame) return;
-      dockFrame = requestAnimationFrame(() => { dockFrame = 0; layoutDock(); });
+      if (dockFrame || (panel.hidden && !floatingDialogue())) return;
+      dockFrame = requestAnimationFrame(() => {
+        dockFrame = 0;
+        if (!panel.hidden) layoutDock();
+        if (floatingDialogue() &&
+            topBarBottom(window.visualViewport?.offsetTop || 0, bubble.getBoundingClientRect()) !== dialogueHeaderBottom)
+          placeDialogue();
+      });
     };
     // Header height, visibility and sticky position can change without a viewport resize.
     const observedBars = new Set();
@@ -3042,13 +3060,11 @@ import { resource, decodeImage } from './resources';
     });
     observeTopBars();
     window.addEventListener('scroll', scheduleDockLayout, { capture: true, passive: true });
-    window.visualViewport?.addEventListener('resize', () => { syncMobileInput(); layout(); layoutDock(); });
-    window.visualViewport?.addEventListener('scroll', () => { layout(); layoutDock(); });
-    window.addEventListener('resize', () => {
-      layout();
-      layoutDock();
-    });
+    window.visualViewport?.addEventListener('resize', () => { syncMobileInput(); layout(); });
+    window.visualViewport?.addEventListener('scroll', layout);
+    window.addEventListener('resize', layout);
     desktop.addEventListener('change', () => {
+      if (!desktop.matches && config.mobileEnabled !== true && consent.open) consent.close();
       syncMobileInput();
       apply();
     });
